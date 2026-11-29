@@ -161,3 +161,16 @@ test("sale reply: reddit buyers are asked for a PayPal email, email buyers get t
   assert.match(email, /send it to this email address/);
   assert.match(saleReplyText({ ...base, buyer: "" }), /^Hi! /);
 });
+
+test("sale reply: once the invoice is out, the reply carries its payment link", () => {
+  const base = { lines: ["1. A — B — $30"], subtotal: 30, credit: 0, shipping: 6, total: 36 };
+  const payUrl = "https://www.paypal.com/invoice/p/#INV2-ABCD";
+  const reddit = saleReplyText({ ...base, buyer: "amy", payUrl });
+  assert.ok(reddit.endsWith(`Here's your payment link:\n${payUrl}`));
+  assert.doesNotMatch(reddit, /Reply with your PayPal email/);
+  const email = saleReplyText({ ...base, buyer: "Jane", email: "jane@example.com", payUrl });
+  assert.match(email, /PayPal has emailed it to this address/);
+  assert.ok(email.endsWith(payUrl));
+  // No link yet (or a blank one): the reply still asks how to send it.
+  assert.match(saleReplyText({ ...base, buyer: "amy", payUrl: " " }), /Reply with your PayPal email/);
+});
