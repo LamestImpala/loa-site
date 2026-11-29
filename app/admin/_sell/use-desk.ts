@@ -1,7 +1,7 @@
 "use client";
 
 import type { OrderRequest } from "@/lib/supabase";
-import type { OpenOrder } from "@/lib/admin/orders";
+import { quotedGearShipping, type OpenOrder } from "@/lib/admin/orders";
 import { useAdmin } from "../_shell/admin-provider";
 
 // Ways onto the sale desk, shared by every section of the Sell page: add
@@ -20,6 +20,7 @@ export function useDesk() {
     setSalePrices,
     setSaleCredit,
     setSaleCreditNote,
+    setSaleGearShipping,
     setOrderRequests,
     clearSaleDesk,
     confirm,
@@ -131,6 +132,13 @@ export function useDesk() {
     const credit = Number(o.order.credit ?? 0);
     setSaleCredit(credit > 0 ? String(credit) : "");
     setSaleCreditNote(o.order.credit_note ?? "");
+    // So does the equipment shipping its invoice charges, so the desk's
+    // total (and the reply) matches what the buyer is asked to pay. A held
+    // order has no invoice to read it from: what's typed stays.
+    if (o.invoice) {
+      const gear = quotedGearShipping(o);
+      setSaleGearShipping(gear > 0 ? String(gear) : "");
+    }
     return true;
   }
 

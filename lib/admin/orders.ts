@@ -180,6 +180,24 @@ export function openOrders(
     );
 }
 
+// The equipment shipping quoted on an open order's invoice. The order
+// doesn't store the quote, so it's read back off the invoice: whatever its
+// shipping comes to beyond the per-kind rates (known once PayPal has been
+// checked), else whatever its saved total comes to beyond the order's own.
+// 0 without equipment or an invoice, and for local pickup.
+export function quotedGearShipping(o: Pick<OpenOrder, "invoice" | "totals">): number {
+  if (!o.totals.gearQuoted || !o.invoice) return 0;
+  const charged = o.invoice.shipping_charged;
+  const total = o.invoice.total;
+  const extra =
+    charged != null
+      ? Number(charged) - o.totals.shipping
+      : total != null
+        ? Number(total) - o.totals.total
+        : 0;
+  return Number.isFinite(extra) && extra > 0 ? Math.round(extra * 100) / 100 : 0;
+}
+
 // Orders paid in the last few days, newest first: the end of the Sell
 // page's job. Each is on the pick list now; an email buyer can be told
 // their payment landed. Paid-at is the newest sold_at among its records.
