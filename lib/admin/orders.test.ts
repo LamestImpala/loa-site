@@ -7,11 +7,12 @@ import {
   fallbackBuyer,
   liveInvoiceOn,
   openOrders,
+  quotedGearShipping,
   pickOrder,
   recentlyPaid,
   requestForOrder,
 } from "./orders.ts";
-import { DAY, invoice, iso, order, rec } from "./fixtures.ts";
+import { DAY, gear, invoice, iso, order, rec } from "./fixtures.ts";
 
 const NOW = Date.parse("2026-09-13T12:00:00Z");
 
@@ -156,6 +157,39 @@ test("open order totals use negotiated prices and take the order's credit off", 
   assert.equal(o.totals.total, 46, "$50 − $10 credit + $6 shipping");
   assert.match(o.totals.lines[0], /\$30 \(listed \$40\)$/);
   assert.doesNotMatch(o.totals.lines[1], /listed/);
+});
+
+test("an invoiced order's equipment shipping is read back off its invoice", () => {
+  const records = [
+    gear({ id: 1, order_id: 30, price: 400 }),
+    rec({ id: 2, order_id: 30, price: 20 }),
+  ];
+  const orders = [order({ id: 30, status: "invoiced", paypal_invoice_id: "INV-G" })];
+  const open = (inv: Parameters<typeof invoice>[0]) =>
+    openOrders(orders, records, [invoice({ paypal_invoice_id: "INV-G", ...inv })], NOW)[0];
+  // Before PayPal is checked: the saved total, less the order's own ($420 + $6).
+  assert.equal(quotedGearShipping(open({ total: 471 })), 45);
+  // Once checked, the invoice's shipping wins: $51 less the $6 for the record.
+  assert.equal(quotedGearShipping(open({ total: 999, shipping_charged: 51 })), 45);
+  // Local pickup, or nothing saved to go on: no quote.
+  assert.equal(quotedGearShipping(open({ total: 426, shipping_charged: 6 })), 0);
+  assert.equal(quotedGearShipping(open({})), 0);
+  // Without equipment, extra shipping on the invoice isn't an equipment quote.
+  const [plain] = openOrders(
+    orders,
+    [rec({ id: 3, order_id: 30, price: 20 })],
+    [invoice({ paypal_invoice_id: "INV-G", shipping_charged: 20 })],
+    NOW
+  );
+  assert.equal(quotedGearShipping(plain), 0);
+  // A held order has no invoice to read.
+  const [held] = openOrders(
+    [order({ id: 31, status: "held" })],
+    [gear({ id: 4, order_id: 31, hold_until: iso(NOW + DAY) })],
+    [],
+    NOW
+  );
+  assert.equal(quotedGearShipping(held), 0);
 });
 
 test("a record already on a live invoice can't be invoiced again", () => {

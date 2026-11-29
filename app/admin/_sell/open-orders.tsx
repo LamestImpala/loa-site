@@ -7,6 +7,7 @@ import type { Invoice } from "@/lib/supabase";
 import {
   RECENTLY_PAID_DAYS,
   STALE_INVOICE_HOURS,
+  quotedGearShipping,
   recentlyPaid,
   type OpenOrder,
 } from "@/lib/admin/orders";
@@ -210,6 +211,9 @@ export function AwaitingPayment({ open, desk }: { open: OpenOrder[]; desk: Desk 
           const anyBusy = !!orderBusy || checkingAll || checkingOrderId != null;
           const hoursLeft = Math.round((o.holdUntil - Date.now()) / 3600000);
           const invStatus = (inv?.status ?? "SENT").toLowerCase();
+          // Equipment shipping quoted on the invoice, on top of the
+          // per-kind rates in the order's own totals.
+          const gear = quotedGearShipping(o);
           return (
             <div
               key={order.id}
@@ -345,7 +349,8 @@ export function AwaitingPayment({ open, desk }: { open: OpenOrder[]; desk: Desk 
                   <p className="mt-2 text-sm text-neutral-400">
                     Subtotal ${o.totals.subtotal}
                     {o.totals.credit > 0 ? ` · Credit −$${o.totals.credit}` : ""} · Shipping $
-                    {o.totals.shipping} ·{" "}
+                    {o.totals.shipping + gear}
+                    {gear > 0 ? ` (incl. $${gear} equipment)` : ""} ·{" "}
                     <span className="font-medium text-white">
                       Total ${inv?.total ?? o.totals.total}
                     </span>
