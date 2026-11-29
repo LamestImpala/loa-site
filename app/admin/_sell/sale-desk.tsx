@@ -29,6 +29,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     records,
     setRecords,
     orders,
+    invoices,
     orderRequests,
     sendShopEmail,
     loadData,
@@ -148,6 +149,19 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     () => liveInvoiceOn(saleRecords, new Map(orders.map((o) => [o.id, o]))),
     [saleRecords, orders]
   );
+  // The payment link for the live invoice these records are on, so the
+  // reply can carry it: the one just made here, else the saved row's (the
+  // order was loaded back onto the desk). Gone once the invoice is
+  // cancelled or paid.
+  const payUrl = useMemo(() => {
+    if (!deskInvoice) return null;
+    if (saleInvoice?.key === deskKey && saleInvoice.id === deskInvoice && saleInvoice.url) {
+      return saleInvoice.url;
+    }
+    return (
+      invoices.find((i) => i.paypal_invoice_id === deskInvoice)?.recipient_view_url ?? null
+    );
+  }, [deskInvoice, saleInvoice, deskKey, invoices]);
   // What the desk hands to the writes: every record's agreed price and the
   // credit with its reason.
   const saleTerms = useMemo(
@@ -208,6 +222,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     return saleReplyText({
       buyer: saleBuyer,
       email: deskEmail,
+      payUrl,
       lines: saleTotals.lines,
       subtotal: saleTotals.subtotal,
       credit: saleTotals.credit,
@@ -699,8 +714,17 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
             <PhotoPicker records={saleRecords} selected={salePhotos} onChange={setSalePhotos} />
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={buttonClass} onClick={copySaleReply}>
-              {isCopied("reply") ? "Copied!" : "Copy reply"}
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={copySaleReply}
+              title={
+                payUrl
+                  ? "The breakdown with the PayPal payment link — paste it to the buyer"
+                  : "The breakdown, asking how to send the invoice. Create the PayPal invoice first and the reply carries its payment link."
+              }
+            >
+              {isCopied("reply") ? "Copied!" : payUrl ? "Copy reply + payment link" : "Copy reply"}
             </button>
             {deskEmail ? (
               <>

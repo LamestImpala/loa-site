@@ -171,12 +171,14 @@ export function unsellPlan(
   };
 }
 
-// The sale-desk reply to a buyer: the quote, then how to pay. A Reddit
-// buyer is asked for a PayPal email; an email buyer already gave one, so
-// the invoice goes to the address the reply is sent to.
+// The sale-desk reply to a buyer: the quote, then how to pay. Once the
+// invoice is out (`payUrl`), the reply carries its payment link. Before
+// that, a Reddit buyer is asked for a PayPal email; an email buyer already
+// gave one, so the invoice goes to the address the reply is sent to.
 export function saleReplyText(a: {
   buyer: string;
   email?: string | null;
+  payUrl?: string | null; // the live invoice's payment link, once there is one
   lines: string[];
   subtotal: number;
   credit: number;
@@ -192,9 +194,14 @@ export function saleReplyText(a: {
   const note = (a.creditNote ?? "").trim();
   const creditLine =
     a.credit > 0 ? `\nCredit: −$${a.credit}${note ? ` (${note})` : ""}` : "";
-  const pay = byEmail
-    ? "Payment is a PayPal G&S invoice — I cover the fee. I'll send it to this email address once you confirm the list."
-    : "Payment is PayPal G&S invoice — I cover the fee. Reply with your PayPal email and I'll send the invoice there, or I can post a payment link here.";
+  const payUrl = a.payUrl?.trim();
+  const pay = payUrl
+    ? byEmail
+      ? `Payment is a PayPal G&S invoice — I cover the fee. PayPal has emailed it to this address, and you can also pay here:\n${payUrl}`
+      : `Payment is a PayPal G&S invoice — I cover the fee. Here's your payment link:\n${payUrl}`
+    : byEmail
+      ? "Payment is a PayPal G&S invoice — I cover the fee. I'll send it to this email address once you confirm the list."
+      : "Payment is PayPal G&S invoice — I cover the fee. Reply with your PayPal email and I'll send the invoice there, or I can post a payment link here.";
   const detail = a.shippingDetail ?? (a.shipping === 0 ? "free on 3+ records" : "");
   return `${hi} Here's the breakdown for what you asked about:\n\n${a.lines.join(
     "\n"
