@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fakeSupabase } from "./admin/fake-supabase.ts";
-import type { OrderRequestBody } from "./order-request.ts";
+import { PHOTOS_FIRST_NOTE, type OrderRequestBody } from "./order-request.ts";
 import { PER_EMAIL_DAY, PER_VISITOR_HOUR, saveOrderRequest } from "./order-request-db.ts";
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
@@ -14,12 +14,14 @@ const email = (addr = "jane@example.com"): OrderRequestBody => ({
   buyerName: "Jane",
   buyerEmail: addr,
   message: "Can you hold till Friday?",
+  wantsPhotos: false,
 });
 const reddit: OrderRequestBody = {
   channel: "reddit",
   recordIds: [7],
   buyerUsername: "vinyl_fan",
   refCode: "CR-AB23",
+  wantsPhotos: false,
 };
 
 // A saved row without the columns the database fills in.
@@ -66,6 +68,29 @@ test("save: a Reddit request goes through the same route with the DM's ref code"
     buyer_username: "vinyl_fan",
     ip_hash: "v1",
   });
+});
+
+test("save: \"send me photos first\" is saved as the note's first line, either channel", async () => {
+  const { client, db } = fakeSupabase({ order_requests: [] });
+  const opts = { visitor: "v1", now: NOW };
+  await saveOrderRequest(client, { ...email(), wantsPhotos: true }, { ...opts, refCode: "CR-XY45" });
+  await saveOrderRequest(
+    client,
+    {
+      channel: "email",
+      recordIds: [3],
+      buyerName: null,
+      buyerEmail: "sam@example.com",
+      message: null,
+      wantsPhotos: true,
+    },
+    { ...opts, refCode: "CR-XY46" }
+  );
+  await saveOrderRequest(client, { ...reddit, wantsPhotos: true }, { ...opts, refCode: "CR-AB23" });
+  assert.deepEqual(
+    db.tables.order_requests.map((r) => r.message),
+    [`${PHOTOS_FIRST_NOTE}\n\nCan you hold till Friday?`, PHOTOS_FIRST_NOTE, PHOTOS_FIRST_NOTE]
+  );
 });
 
 test("per-visitor limit: the sixth request in an hour is refused, either channel", async () => {
