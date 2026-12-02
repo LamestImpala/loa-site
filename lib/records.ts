@@ -133,3 +133,8 @@ export const SELLER_INFO: SellerInfo = {
   gearShipping: "Shipping is quoted per order — I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",
   guarantee: "Something not as described? Email me and I'll make it right.",
 };
+
+// The return terms, set out in full on /returns. Google Merchant Center's
+// return settings have to say the same thing, so change the two together.
+export const RETURN_WINDOW_DAYS = 14;
+export const REFUND_BUSINESS_DAYS = 3;
