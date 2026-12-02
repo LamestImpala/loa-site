@@ -140,8 +140,11 @@ export async function itemMetadata(kind: ItemKind, slug: string): Promise<Metada
 
 function offer(r: DbRecord, url: string) {
   const kind = kindOf(r);
+  // On hold = claimed by another buyer and not for sale right now. Google
+  // reads this beside the product feed (lib/google-feed.ts), which says
+  // out of stock for the same item; the two must agree.
   const availability = isOnHold(r)
-    ? "https://schema.org/LimitedAvailability"
+    ? "https://schema.org/OutOfStock"
     : "https://schema.org/InStock";
   // Mint means sealed/unhung here; everything else has been used.
   const mint = kind === "record" ? r.media === "M" : r.condition === "Mint";
