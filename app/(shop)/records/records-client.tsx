@@ -36,6 +36,7 @@ import {
   prefersReducedMotion,
   tintFor,
   track,
+  trackView,
   buyAction,
   useBundle,
   type BuySheet,
@@ -379,6 +380,12 @@ export default function RecordsClient({
     }
   }, []);
 
+  // Count shoppers who browse as cards or in the crate (chosen now, or kept
+  // from an earlier visit).
+  useEffect(() => {
+    if (view === "full" || view === "crate") trackView(view);
+  }, [view]);
+
   // Condensed sticky bar once the full controls scroll out of view.
   useEffect(() => {
     const el = controlsRef.current;
@@ -554,6 +561,20 @@ export default function RecordsClient({
             ) : r.top_shelf ? (
               <span className="tag tag-top-shelf record-mini-badge">
                 TOP SHELF
+              </span>
+            ) : null}
+            {/* The cover shown is this very copy, not Discogs' stock image. */}
+            {r.photo_urls?.length && !r.sold ? (
+              <span className="tag record-photo-badge">
+                <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    fillRule="evenodd"
+                    d="M5.6 2.5 4.7 4H2.5A1.5 1.5 0 0 0 1 5.5v6A1.5 1.5 0 0 0 2.5 13h11a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 13.5 4h-2.2l-.9-1.5zM8 6a2.75 2.75 0 1 1 0 5.5A2.75 2.75 0 0 1 8 6"
+                  />
+                </svg>
+                Actual copy
+                <span className="visually-hidden"> pictured</span>
               </span>
             ) : null}
           </span>
@@ -920,6 +941,25 @@ export default function RecordsClient({
           ) : null}
         </div>
 
+        {/* Phones (shop.css): this row stays out while the filters are
+            folded, as one line: the way into the crate, then the collections
+            as a strip to swipe along. On wider screens the wrapper vanishes
+            and the view switch above does the crate's job. */}
+        <div className="shop-quick-row">
+          <button
+            type="button"
+            className="btn btn-secondary shop-crate-entry"
+            onClick={() => chooseView(effectiveView === "crate" ? "compact" : "crate")}
+          >
+            {effectiveView === "crate" ? (
+              "← Back to covers"
+            ) : (
+              <>
+                <span className="shop-crate-entry-disc" aria-hidden="true" />
+                Dig the crate
+              </>
+            )}
+          </button>
         {collections.length > 0 ? (
           <div className="shop-chip-row" role="group" aria-label="Collections">
             <span className="shop-muted">Collections:</span>
@@ -950,6 +990,7 @@ export default function RecordsClient({
             ))}
           </div>
         ) : null}
+        </div>
 
         <div className="shop-letter-row">
           <div
@@ -1106,6 +1147,7 @@ export default function RecordsClient({
         bundleRecords={selectedRecords}
         redditPostUrl={redditPostUrl}
         onClose={closeBuySheet}
+        onRemove={bundle.remove}
         announce={setLiveMessage}
       />
 

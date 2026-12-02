@@ -986,6 +986,15 @@ html:has(.shop) {
   flex-wrap: wrap;
   align-items: center;
 }
+/* Wraps the collections so phones can put the way into the crate beside
+   them (see the 640px block). Wider screens have the view switch, so here
+   the wrapper and its button step aside. */
+.shop-quick-row {
+  display: contents;
+}
+.shop .shop-crate-entry {
+  display: none;
+}
 .shop-letter-row {
   display: flex;
   gap: 6px;
@@ -1429,6 +1438,20 @@ html:has(.shop) {
   left: var(--space-1);
   font-size: 10px;
   padding: 2px 7px;
+}
+/* Covers view: this cover is a photo of the copy for sale. Dark on any
+   sleeve, in the corner the add button and the status badge leave free. */
+.shop .record-photo-badge {
+  position: absolute;
+  left: var(--space-1);
+  bottom: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  padding: 2px 7px;
+  background: color-mix(in srgb, var(--color-ink) 82%, transparent);
+  color: var(--color-ink-text);
 }
 .record-compact-title {
   font-size: 12px;
@@ -2107,6 +2130,40 @@ html:has(.shop) {
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-divider);
 }
+/* The price and, in a bundle of several, the way to drop that item. */
+.shop-dialog-item-end {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.shop .shop-dialog-item-remove {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  border: 1px solid var(--color-divider);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-neutral-700);
+}
+/* A 42px touch target around the 26px disc; rows sit 42px apart. */
+.shop .shop-dialog-item-remove::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.shop .shop-dialog-item-remove:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
 .shop-dialog-total {
   display: flex;
   align-items: baseline;
@@ -2737,8 +2794,73 @@ html:has(.shop) {
     .shop-controls-row
     > :not(.search):not(.shop-filters-toggle),
   .shop-controls.has-filter-toggle:not(.is-filters-open)
-    > :not(.shop-controls-row):not(.shop-filter-summary) {
+    > :not(.shop-controls-row):not(.shop-filter-summary):not(.shop-quick-row) {
     display: none;
+  }
+  /* Never folded: the crate is the shop's best trick and the collections
+     its best stock, and neither was findable behind "Filters". One line,
+     the button fixed and the collections swiped along beside it. */
+  .shop-quick-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .shop .shop-crate-entry {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding-inline: 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  /* A little record: label, dead wax, grooves. */
+  .shop-crate-entry-disc {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      var(--color-bg) 0 1.5px,
+      var(--color-accent-2) 1.5px 3.5px,
+      currentColor 3.5px
+    );
+  }
+  .shop-quick-row .shop-chip-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* The last chip fades out where there is more to swipe to. */
+    padding-right: 20px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
+  .shop-quick-row .shop-chip-row::-webkit-scrollbar {
+    display: none;
+  }
+  .shop-quick-row .shop-chip-row > * {
+    flex: none;
+  }
+  /* "All" gives its place to a real collection: tapping the lit chip again,
+     or "Clear filters", does the same job. */
+  .shop-quick-row .shop-chip-row > button.tag:first-of-type {
+    display: none;
+  }
+  /* 44px tall to the thumb, a chip to the eye. */
+  .shop-quick-row .shop-chip-row button.tag {
+    position: relative;
+    min-height: 30px;
+    padding-inline: 11px;
+    font-size: 13px;
+  }
+  .shop-quick-row .shop-chip-row button.tag::after {
+    content: "";
+    position: absolute;
+    inset: -7px 0;
   }
   .shop-controls.has-filter-toggle:not(.is-filters-open) .shop-filter-summary {
     display: flex;
@@ -2815,8 +2937,12 @@ html:has(.shop) {
   .shop-bundle-summary {
     flex-basis: 100%;
   }
+  /* Its own line under the total: "Add 1 more record for free record
+     shipping" matters most where most browsing happens. */
   .shop-bundle-shipnote {
-    display: none;
+    flex-basis: 100%;
+    margin: calc(var(--space-2) * -1) 0 0;
+    font-size: 12.5px;
   }
   .shop-bundle-bar .btn-primary {
     flex: 1 1 auto;
@@ -3500,7 +3626,8 @@ html:has(.shop) {
 }
 /* The drawn disc is a sketch from Discogs' wording, not a photo. */
 .shop .crate-disc-note {
-  margin: var(--space-3) 0 0;
+  margin: 0;
+  padding: 0 14px;
   text-align: center;
   font-size: 12px;
   line-height: 1.45;

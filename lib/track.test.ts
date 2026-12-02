@@ -76,6 +76,22 @@ test("visit: catalog and record pages parse, the referrer is lowercased", () => 
   assert.equal(nulls?.kind, "visit");
 });
 
+// trackView (shop-ui.tsx) logs the crate and cards views as visits.
+test("visit: a view choice parses as a visit under /records/view", () => {
+  for (const view of ["full", "crate"]) {
+    assert.deepEqual(
+      parseTrackBody({ event: "visit", path: `/records/view/${view}`, session_id: SID }),
+      {
+        kind: "visit",
+        sessionId: SID,
+        path: `/records/view/${view}`,
+        recordId: null,
+        referrerHost: null,
+      }
+    );
+  }
+});
+
 test("visit: anything else is refused", () => {
   const ok = { event: "visit", path: "/records", session_id: SID };
   const bad: unknown[] = [
