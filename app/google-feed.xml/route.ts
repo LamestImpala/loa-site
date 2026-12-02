@@ -1,4 +1,4 @@
-import { PAGE_COLUMNS, getDiscColors, getListedItems } from "@/app/(shop)/records/data";
+import { PAGE_COLUMNS, getDiscColors, getListedItems, getShippingPause } from "@/app/(shop)/records/data";
 import { feedEntries, feedXml } from "@/lib/google-feed";
 
 // The product feed Google Merchant Center fetches once a day
@@ -12,9 +12,12 @@ import { feedEntries, feedXml } from "@/lib/google-feed";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const [{ items, error }, colours] = await Promise.all([
+  // The away notice set on /admin/settings, if any: while it runs, every
+  // item's delivery estimate stretches to its ship day (handlingDays).
+  const [{ items, error }, colours, pause] = await Promise.all([
     getListedItems(PAGE_COLUMNS),
     getDiscColors(),
+    getShippingPause(),
   ]);
   // A product missing from a fetch is removed from Google. If the catalog
   // can't be read, fail the fetch instead of sending an empty feed: Google
@@ -25,7 +28,7 @@ export async function GET() {
       headers: { "Cache-Control": "no-store", "Retry-After": "600" },
     });
   }
-  return new Response(feedXml(feedEntries(items, colours)), {
+  return new Response(feedXml(feedEntries(items, { colours, pause })), {
     headers: {
       "Content-Type": "application/xml; charset=utf-8",
       "Cache-Control": "public, s-maxage=600, stale-while-revalidate=3600",
