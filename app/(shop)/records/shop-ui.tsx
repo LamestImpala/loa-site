@@ -372,15 +372,7 @@ function bundleShipNote(q: ShippingQuote): string {
 
 // DM for one record. The Ref line ties the DM to the order_requests row
 // saved when the buyer clicks send, same as the bundle flow.
-// The "send me photos first" tick box, as a line of the Reddit DM.
-const PHOTOS_FIRST_DM = "\nCould you send photos of the actual copy before the invoice?\n";
-
-function singleRequestMessage(
-  r: DbRecord,
-  hasPost: boolean,
-  refCode: string,
-  photosFirst: boolean
-) {
+function singleRequestMessage(r: DbRecord, hasPost: boolean, refCode: string) {
   const kind = kindOf(r);
   const subject = `${KIND_LABELS[kind]} purchase: ${r.artist} — ${r.title}`;
   const commentLine = hasPost
@@ -392,7 +384,7 @@ function singleRequestMessage(
   const totalLine = quote.gearQuoted
     ? `$${r.price} + shipping (quoted separately)`
     : `$${r.price} + $${quote.shipping} shipping = $${r.price + quote.shipping} total`;
-  const message = `Hi! I am interested in purchasing this ${kind === "record" ? "title" : "item"} from you:\n\n${r.artist} — ${r.title}\n${subtitle ? `${subtitle}\n` : ""}${spec ? `${spec} — ` : ""}$${r.price}\n${totalLine}\nRef: ${refCode}\n${photosFirst ? PHOTOS_FIRST_DM : ""}${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
+  const message = `Hi! I am interested in purchasing this ${kind === "record" ? "title" : "item"} from you:\n\n${r.artist} — ${r.title}\n${subtitle ? `${subtitle}\n` : ""}${spec ? `${spec} — ` : ""}$${r.price}\n${totalLine}\nRef: ${refCode}\n${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
   return { subject, message };
 }
 
@@ -402,8 +394,7 @@ function singleRequestMessage(
 function combinedRequestMessage(
   list: DbRecord[],
   hasPost: boolean,
-  refCode: string,
-  photosFirst: boolean
+  refCode: string
 ) {
   const allRecords = list.every((r) => kindOf(r) === "record");
   const subject = allRecords
@@ -415,7 +406,7 @@ function combinedRequestMessage(
     : "";
   const message = `Hi! I am interested in purchasing these ${allRecords ? "titles" : "items"} from you:\n\n${lines.join(
     "\n"
-  )}\n\nSubtotal: $${subtotal}\nShipping: $${shipping}${shippingDetail ? ` (${shippingDetail})` : ""}\n${shippingNote ? `${shippingNote}\n` : ""}Total: $${total}\nRef: ${refCode}\n${photosFirst ? PHOTOS_FIRST_DM : ""}${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
+  )}\n\nSubtotal: $${subtotal}\nShipping: $${shipping}${shippingDetail ? ` (${shippingDetail})` : ""}\n${shippingNote ? `${shippingNote}\n` : ""}Total: $${total}\nRef: ${refCode}\n${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
   return { subject, message };
 }
 
@@ -435,8 +426,7 @@ function composeUrl(subject: string, message?: string) {
 function persistOrderRequest(
   refCode: string,
   ids: number[],
-  buyerUsername: string,
-  wantsPhotos: boolean
+  buyerUsername: string
 ) {
   const buyer = buyerUsername.trim().replace(/^\/?u\//i, "");
   fetch("/api/order-request", {
@@ -448,7 +438,6 @@ function persistOrderRequest(
       record_ids: ids,
       buyer_username: buyer || undefined,
       ref_code: refCode,
-      wants_photos: wantsPhotos || undefined,
     }),
   })
     .then((res) => {
@@ -504,9 +493,6 @@ export function BuyDialog({
   const [requestMode, setRequestMode] = useState<RequestMode>("email");
   const [buyerEmail, setBuyerEmail] = useState("");
   const [buyerNote, setBuyerNote] = useState("");
-  // "Send me photos first", offered when an item has no photos of the
-  // actual copy on its listing.
-  const [wantsPhotos, setWantsPhotos] = useState(false);
   const [honeypot, setHoneypot] = useState("");
   const [emailStatus, setEmailStatus] = useState<EmailStatus>({ kind: "idle" });
   const [commentCopied, setCommentCopied] = useState(false);
@@ -517,10 +503,6 @@ export function BuyDialog({
   const quote = bundleBreakdown(items);
   const hasPost = Boolean(redditPostUrl);
   const pause = useShippingPause();
-  // Items shown with a stock cover (or none): the ones photos can be asked for.
-  const unphotographed = items.filter((r) => !r.photo_urls?.length).length;
-  const askPhotos = wantsPhotos && unphotographed > 0;
-  const copyWord = items.every((r) => kindOf(r) === "record") ? "copy" : "item";
   // Only a bundle of several, and only before it is sent: the last item
   // stays (Close leaves the sheet), and a sent request is what it is.
   const canRemove =
@@ -529,7 +511,6 @@ export function BuyDialog({
   function close() {
     const sentBundle = emailStatus.kind === "sent" && sheet?.kind === "bundle";
     if (emailStatus.kind !== "sending") setEmailStatus({ kind: "idle" });
-    setWantsPhotos(false);
     onClose(sentBundle);
   }
 
@@ -544,15 +525,14 @@ export function BuyDialog({
     const refCode = makeRefCode();
     const { subject, message } =
       list.length === 1
-        ? singleRequestMessage(list[0], hasPost, refCode, askPhotos)
-        : combinedRequestMessage(list, hasPost, refCode, askPhotos);
+        ? singleRequestMessage(list[0], hasPost, refCode)
+        : combinedRequestMessage(list, hasPost, refCode);
     // Insert before window.open but without awaiting — popup blockers only
     // tolerate window.open inside the click gesture.
     persistOrderRequest(
       refCode,
       list.map((r) => r.id),
-      buyerName,
-      askPhotos
+      buyerName
     );
     const url = composeUrl(subject, message);
     if (url.length <= 2000) {
@@ -591,7 +571,6 @@ export function BuyDialog({
           buyer_name: buyerName.trim() || undefined,
           buyer_email: email,
           message: buyerNote.trim() || undefined,
-          wants_photos: askPhotos || undefined,
           website: honeypot,
         }),
       });
@@ -706,9 +685,8 @@ export function BuyDialog({
             <div className="shop-dialog-success" role="status">
               <strong>Request sent — ref {emailStatus.refCode}</strong>
               <p>
-                A confirmation is on its way to {emailStatus.email}.{" "}
-                {askPhotos ? "I’ll send the photos you asked for first. " : null}
-                I&rsquo;ll reply from {SELLER_INFO.contactEmail}, usually within a day,
+                A confirmation is on its way to {emailStatus.email}. I&rsquo;ll
+                reply from {SELLER_INFO.contactEmail}, usually within a day,
                 with a PayPal invoice once we&rsquo;ve confirmed what&rsquo;s
                 available.{pause ? ` ${shippingPauseShort(pause)}` : null}
               </p>
@@ -729,9 +707,7 @@ export function BuyDialog({
                 <span className="shop-dialog-next-head">What happens next</span>
                 <ol>
                   <li>
-                    {askPhotos
-                      ? "I reply, usually within a day, with photos, to confirm it’s yours."
-                      : "I reply, usually within a day, to confirm it’s yours."}
+                    I reply, usually within a day, to confirm it&rsquo;s yours.
                   </li>
                   <li>You pay a PayPal invoice. I cover the fee.</li>
                   <li>
@@ -741,28 +717,6 @@ export function BuyDialog({
                   </li>
                 </ol>
               </div>
-              {unphotographed > 0 ? (
-                <label className="shop-dialog-check">
-                  <input
-                    type="checkbox"
-                    checked={wantsPhotos}
-                    onChange={(e) => setWantsPhotos(e.target.checked)}
-                  />
-                  <span>
-                    <strong>Send me photos first</strong>
-                    <span className="shop-dialog-check-hint">
-                      {items.length === 1
-                        ? `This listing has no photos of the actual ${copyWord} yet.`
-                        : unphotographed === items.length
-                          ? `None of these have photos of the actual ${copyWord} yet.`
-                          : `${unphotographed} of these ${
-                              unphotographed === 1 ? "has" : "have"
-                            } no photos of the actual ${copyWord} yet.`}{" "}
-                      I&rsquo;ll send some before any invoice.
-                    </span>
-                  </span>
-                </label>
-              ) : null}
               <div
                 className="shop-dialog-tabs"
                 role="tablist"

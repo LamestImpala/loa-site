@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PHOTOS_FIRST_NOTE, savedMessage, type OrderRequestBody } from "./order-request.ts";
+import type { OrderRequestBody } from "./order-request.ts";
 import { overLimit } from "./rate-limit.ts";
 
 // Saving a "Request to buy" (/api/order-request, both channels). The route
@@ -75,15 +75,13 @@ export async function saveOrderRequest(
           channel: "email",
           buyer_name: body.buyerName,
           buyer_email: body.buyerEmail,
-          message: savedMessage(body.message, body.wantsPhotos),
+          message: body.message,
         }
       : {
           ref_code: opts.refCode,
           record_ids: body.recordIds,
           channel: "reddit",
           buyer_username: body.buyerUsername,
-          // The DM carries the ask too; this puts it on the Sell page.
-          ...(body.wantsPhotos ? { message: PHOTOS_FIRST_NOTE } : {}),
         };
   // No .select(): nothing here needs the row back.
   let { error } = await db.from(table).insert({ ...row, ip_hash: opts.visitor });
