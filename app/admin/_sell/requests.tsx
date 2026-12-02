@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { itemSpecShort } from "@/lib/items";
 import type { DbRecord, OrderRequest, ShopMessage } from "@/lib/supabase";
 import { recordFlags } from "@/lib/order-parse";
-import { splitPhotosFirst } from "@/lib/order-request";
 import { requestProgress } from "@/lib/admin/sales";
 import { latestReplyTo, requestReplySubject } from "@/lib/admin/messages";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
@@ -59,8 +58,6 @@ export function RequestCard({
       }),
     [req.record_ids, byId]
   );
-  // "Send me photos first" rides in as the note's first line.
-  const { wantsPhotos, note } = splitPhotosFirst(req.message);
   const buyerName =
     req.channel === "email" ? req.buyer_name || req.buyer_email || "" : req.buyer_username || "";
 
@@ -115,11 +112,6 @@ export function RequestCard({
           {isCopied("ref") ? "Copied!" : req.ref_code}
         </button>
         {req.status === "new" ? <Pill tone="amber">new</Pill> : null}
-        {wantsPhotos ? (
-          <span title="The buyer ticked “Send me photos first” on the request box">
-            <Pill tone="amber">wants photos first</Pill>
-          </span>
-        ) : null}
         <span
           title={req.channel === "email" ? "Sent from the shop's email form" : "Sent as a Reddit DM"}
         >
@@ -191,9 +183,9 @@ export function RequestCard({
           on the desk.
         </p>
       ) : null}
-      {note ? (
+      {req.message ? (
         <blockquote className="mt-2 whitespace-pre-wrap border-l-2 border-white/15 pl-3 text-sm text-neutral-300">
-          {note}
+          {req.message}
         </blockquote>
       ) : null}
       <Thread messages={thread} buyer={buyerName} />

@@ -6,11 +6,7 @@ import {
   adminPaidNotificationEmail,
   buyerConfirmationEmail,
   greetingName,
-  MAX_MESSAGE,
   parseOrderRequestBody,
-  PHOTOS_FIRST_NOTE,
-  savedMessage,
-  splitPhotosFirst,
 } from "./order-request.ts";
 
 const good = { record_ids: [3, 1, 3], buyer_email: " Jane@Example.com ", buyer_name: " Jane ", message: "" };
@@ -25,7 +21,6 @@ test("order request body: ids deduped, email lowercased, blanks become null", ()
       buyerName: "Jane",
       buyerEmail: "jane@example.com",
       message: null,
-      wantsPhotos: false,
     });
   }
 });
@@ -64,20 +59,13 @@ test("order request body: the Reddit channel carries ids, a handle and the DM's 
       recordIds: [7, 2],
       buyerUsername: "vinyl_fan",
       refCode: "CR-AB23",
-      wantsPhotos: false,
     });
   }
   // No email is needed, and none is taken: nothing here can reach an inbox.
   const bare = parseOrderRequestBody({ channel: "reddit", record_ids: [1], buyer_email: "x@y.zz" });
   assert.ok(bare.ok && "body" in bare);
   if (bare.ok && "body" in bare) {
-    assert.deepEqual(bare.body, {
-      channel: "reddit",
-      recordIds: [1],
-      buyerUsername: null,
-      refCode: null,
-      wantsPhotos: false,
-    });
+    assert.deepEqual(bare.body, { channel: "reddit", recordIds: [1], buyerUsername: null, refCode: null });
   }
   // A ref code outside the shop's alphabet (0, 1, I, L, O) or shape is refused.
   for (const bad of ["CR-AB10", "CR-ABCDE", "XX-AB23", "CR-AB2", "'; drop table"]) {
@@ -86,38 +74,6 @@ test("order request body: the Reddit channel carries ids, a handle and the DM's 
   assert.equal(parseOrderRequestBody({ channel: "reddit", record_ids: [] }).ok, false);
   // Anything that isn't "reddit" is the email form and needs an address.
   assert.equal(parseOrderRequestBody({ channel: "fax", record_ids: [1] }).ok, false);
-});
-
-test("photos first: only a true tick counts, and the saved note splits back apart", () => {
-  for (const [wants, expected] of [[true, true], ["true", false], [1, false], [undefined, false]] as const) {
-    for (const channel of ["email", "reddit"]) {
-      const r = parseOrderRequestBody({ ...good, channel, wants_photos: wants });
-      assert.ok(r.ok && "body" in r && r.body.wantsPhotos === expected, `${channel} ${wants}`);
-    }
-  }
-  assert.equal(savedMessage("Hold till Friday?", false), "Hold till Friday?");
-  assert.equal(savedMessage(null, false), null);
-  assert.equal(savedMessage(null, true), PHOTOS_FIRST_NOTE);
-  const both = savedMessage("Hold till Friday?", true);
-  assert.equal(both, `${PHOTOS_FIRST_NOTE}\n\nHold till Friday?`);
-  // Never past what the database keeps.
-  assert.equal(savedMessage("y".repeat(MAX_MESSAGE), true)?.length, MAX_MESSAGE);
-  assert.deepEqual(splitPhotosFirst(both), { wantsPhotos: true, note: "Hold till Friday?" });
-  assert.deepEqual(splitPhotosFirst(PHOTOS_FIRST_NOTE), { wantsPhotos: true, note: null });
-  assert.deepEqual(splitPhotosFirst("Hold till Friday?"), { wantsPhotos: false, note: "Hold till Friday?" });
-  assert.deepEqual(splitPhotosFirst(null), { wantsPhotos: false, note: null });
-});
-
-test("photos first: both emails say so in the shop's words, only when asked", () => {
-  const admin = adminNotificationEmail({ ...args, wantsPhotos: true });
-  assert.match(admin.text, /They asked for photos of the actual copy before the invoice\./);
-  assert.match(admin.html, /They asked for photos of the actual copy/);
-  const buyer = buyerConfirmationEmail({ ...args, wantsPhotos: true });
-  assert.match(buyer.text, /You asked to see photos of the actual copy first\./);
-  assert.match(buyer.html, /You asked to see photos of the actual copy first\./);
-  for (const m of [adminNotificationEmail(args), buyerConfirmationEmail(args)]) {
-    assert.ok(!/photos of the actual copy/.test(m.text + m.html));
-  }
 });
 
 const args = {

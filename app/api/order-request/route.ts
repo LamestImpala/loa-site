@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status });
   if (body.channel !== "email") return NextResponse.json({ refCode });
 
-  const { recordIds, buyerName, buyerEmail, message, wantsPhotos } = body;
+  const { recordIds, buyerName, buyerEmail, message } = body;
   after(async () => {
     if (!emailConfigured()) return;
     // Public reads, so the public client: the same snapshot the trigger
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
       details: r.details as ItemDetails | null,
       price: Number(r.price),
     }));
-    const args = { refCode, buyerName, buyerEmail, message, wantsPhotos, items, shippingPause };
+    const args = { refCode, buyerName, buyerEmail, message, items, shippingPause };
     const [admin, buyer] = await Promise.all([
       sendEmail(adminNotificationEmail(args)),
       sendEmail(buyerConfirmationEmail(args)),
