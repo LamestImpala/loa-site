@@ -33,8 +33,13 @@
   --color-ink-2: #10141f;
   --color-ink-text: #f3ecdd;
   --color-ink-muted: #cfc8d6;
-  /* The garden's darkest ground; the wall below the wallpaper layer. */
-  --color-garden: #150e12;
+  /* The garden's darkest ground; the wall below the wallpaper layer. The
+     garden art is re-toned to the hero's indigo (scripts/garden-tone.mjs),
+     so this is the same midnight as the sky, not the engraving's brown. */
+  --color-garden: #0a1421;
+  /* The celestial engraving's own sky at its left edge: the hero plate's
+     ground, so the engraving can fade into it without a seam. */
+  --color-sky: #0a1624;
 
   /* Tonal ramps — one shared lightness scale across roles. */
   --color-neutral-100: #f8f3e9;
@@ -446,16 +451,17 @@ html:has(.shop) {
   }
 }
 
-/* Title band: the emblem and a few lines of copy on an ivory leaf at left,
-   a strip of the celestial-observatory engraving filling the right to the
-   window edge (shop-hero.tsx). It is kept short so the listings start on the
-   first screen. It hangs in front of the garden wall like a mounted plate:
-   it ends on the plate rule (shared with .shop-rule above) and casts a
-   shadow down onto the wall, so the two engravings never touch. */
+/* Title plate: one night sky across the window. The emblem and the copy
+   stand at left on the sky itself; the celestial-observatory engraving
+   (moon, armillary, rabbit) fills the right and fades into the same sky at
+   its left edge, so there is no join (shop-hero.tsx). It hangs in front of
+   the garden wall like a mounted plate: it ends on the plate rule (shared
+   with .shop-rule above) and casts a shadow down onto the wall. */
 .shop-hero-band {
   position: relative;
   z-index: 2;
-  background: var(--color-bg);
+  background: var(--color-sky);
+  color: var(--color-ink-text);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
 }
 .shop-hero-band::after {
@@ -465,26 +471,34 @@ html:has(.shop) {
 .shop-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  /* Tall enough for the whole scene, moon to rabbit. */
+  min-height: clamp(300px, 25vw, 360px);
 }
 .shop-hero-copy {
+  /* Over the engraving's faded edge. */
+  position: relative;
+  z-index: 1;
   /* No min-width: a hard floor here forces horizontal scroll on narrow phones. */
   min-width: 0;
+  /* Stops short of the moon, which starts about two-thirds across. */
+  max-width: 62%;
   /* Left edge lines up with the 1200px shell below. */
-  padding: var(--space-3) var(--space-6) var(--space-3)
+  padding: var(--space-4) var(--space-6) var(--space-4)
     max(var(--space-8), calc(50vw - 600px + var(--space-8)));
   /* The emblem stands at left with the copy stacked beside it, like a
      book-plate and its legend. */
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-4);
+  column-gap: var(--space-6);
   align-content: center;
   align-items: center;
 }
 .shop-hero-copy > * {
   grid-column: 2;
   min-width: 0;
-  max-width: 660px;
+  max-width: 570px;
   justify-self: start;
 }
 .shop-hero-copy > .shop-hero-logo + * {
@@ -494,10 +508,10 @@ html:has(.shop) {
    left to line its artwork up with the text. */
 .shop-hero-copy > .shop-hero-logo {
   grid-column: 1;
-  grid-row: 1 / span 3;
+  grid-row: 1 / span 5;
   display: block;
-  width: 96px;
-  height: 96px;
+  width: clamp(120px, 12vw, 176px);
+  height: clamp(120px, 12vw, 176px);
   object-fit: contain;
   margin: 0 0 0 -5px;
   animation: curiofade 0.5s ease both;
@@ -648,13 +662,20 @@ html:has(.shop) {
    The crop goes through --cr-art-position, as two percentages, because the
    star overlay reads it to stay registered with the artwork. */
 .shop .shop-hero-art {
-  position: relative;
+  /* The right of the plate, full height; the copy overlaps its dark left. */
+  position: absolute;
+  inset: 0 0 0 auto;
+  /* Capped, so a wide window does not crop the scene to a thin slice. */
+  width: min(56%, 720px);
   overflow: hidden;
-  background: var(--color-ink);
-  /* The column takes the copy's height, not the engraving's own 3:2. */
+  background: var(--color-sky);
+  /* The plate's height, not the engraving's own 3:2. */
   aspect-ratio: auto;
-  /* A short strip: keep the moon's face and the armillary's record. */
-  --cr-art-position: 60% 12%;
+  /* The moon's face down to the rabbit on its rock. */
+  --cr-art-position: 50% 15%;
+  /* Fades into the plate's sky at left: no join. */
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 30%);
+  mask-image: linear-gradient(to right, transparent 0, #000 30%);
 }
 .shop .shop-hero-art-img {
   object-fit: cover;
@@ -675,32 +696,44 @@ html:has(.shop) {
 .shop .cr-celestial__toggle:focus-visible {
   outline-color: var(--color-ink-text);
 }
-/* Gold hairlines at the join, as on a mounted plate. */
-.shop-hero-art::after {
-  content: "";
-  position: absolute;
-  /* Above the star overlay, so a glint never crosses the join. */
-  z-index: 1;
-  inset: 0 auto 0 0;
-  width: 8px;
-  border-left: 1px solid var(--color-accent-2);
-  border-right: 1px solid var(--color-accent-2);
-  background: var(--color-bg);
-}
 .shop-hero-kicker {
   font-family: var(--font-caps);
-  font-size: 14px;
+  font-size: 14.5px;
   letter-spacing: 0.08em;
-  color: var(--color-accent-700);
+  color: var(--color-accent-2-300);
 }
 .shop .shop-hero h1 {
-  font-size: clamp(27px, 2.6vw, 38px);
+  font-size: clamp(30px, 3.1vw, 46px);
   line-height: 1.08;
-  margin: 2px 0 var(--space-2);
-  color: var(--color-ink);
+  margin: 2px 0 var(--space-3);
+  color: var(--color-ink-text);
 }
 .shop-hero h1 em {
-  color: var(--color-accent-700);
+  color: var(--color-accent-2-300);
+}
+/* The seller in two sentences, from "About the seller" in the footer. */
+.shop-hero-story {
+  margin: 0 0 var(--space-3);
+  font-size: 16.5px;
+  line-height: 1.55;
+  color: var(--color-ink-muted);
+}
+.shop-hero-actions {
+  margin-bottom: var(--space-3);
+}
+/* The shop's burgundy on the night sky, in a gold rule. */
+.shop .shop-hero-cta {
+  border-color: var(--color-accent-2);
+  color: var(--color-ink-text);
+  padding: 10px 20px;
+  font-size: 16px;
+}
+.shop .shop-hero-cta:hover {
+  color: var(--color-ink-text);
+}
+.shop .shop-hero-cta:focus-visible {
+  outline: 2px solid var(--color-ink-text);
+  outline-offset: 3px;
 }
 /* Under the title: the rating and the way to the buying terms, as one
    line that wraps where it must. The rating's own box is dissolved so its
@@ -711,14 +744,21 @@ html:has(.shop) {
   align-items: baseline;
   gap: 2px var(--space-2);
   font-size: 15px;
-  color: var(--color-neutral-800);
+  color: var(--color-ink-muted);
 }
 .shop-hero-meta .shop-rating {
   display: contents;
+  color: inherit;
 }
-.shop-hero-meta a {
-  color: var(--color-accent-700);
+.shop-hero-meta .shop-rating-stars {
+  color: var(--color-accent-2-400);
+}
+.shop .shop-hero-meta a {
+  color: var(--color-accent-2-300);
   white-space: nowrap;
+}
+.shop .shop-hero-meta a:hover {
+  color: var(--color-accent-2-200);
 }
 .shop-hero-meta .shop-rating + .shop-hero-how {
   margin-left: var(--space-2);
@@ -2329,7 +2369,7 @@ html:has(.shop) {
   --garden-gap-top: clamp(24px, 2.8vw, 44px);
   --garden-gap-bottom: clamp(24px, 2.8vw, 44px);
   --garden-gutter: clamp(0px, 4vw, 120px);
-  --garden-art: url("/images/brand/garden-1536.webp");
+  --garden-art: url("/images/brand/garden-indigo-1536.webp");
   --garden-art-width: 1536px;
   position: relative;
   isolation: isolate;
@@ -2460,7 +2500,7 @@ html:has(.shop) {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("/images/brand/garden-1000.webp") 50% 62% / max(1000px, 100%)
+  background: url("/images/brand/garden-indigo-1000.webp") 50% 62% / max(1000px, 100%)
     auto no-repeat;
   -webkit-mask-image: linear-gradient(
     to right,
@@ -2522,22 +2562,27 @@ html:has(.shop) {
   color: color-mix(in srgb, var(--color-ink-muted) 75%, transparent);
 }
 
-/* Tablets and phones: the scene becomes a short landscape strip on top;
-   the emblem and copy follow on ivory. */
+/* Tablets and phones: the scene becomes a landscape strip on top; the
+   emblem and copy follow on the same night sky. */
 @media (max-width: 900px) {
   .shop-hero {
     grid-template-columns: 1fr;
     min-height: 0;
   }
   .shop .shop-hero-art {
+    position: relative;
+    inset: auto;
+    width: auto;
     order: -1;
     aspect-ratio: auto;
-    height: clamp(76px, 19vw, 112px);
-    border-bottom: 1px solid var(--color-accent-2);
+    height: clamp(110px, 24vw, 200px);
     --cr-art-position: 50% 30%;
+    /* Fades down into the sky under it instead. */
+    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
   }
-  .shop-hero-art::after {
-    display: none;
+  .shop-hero-copy {
+    max-width: none;
   }
   /* The strip is too short for a worded button: the icon alone, with the
      controller's aria-label, drawn at 34px inside a 44px touch target.
@@ -2585,7 +2630,7 @@ html:has(.shop) {
     --garden-gap-top: 14px;
     --garden-gap-bottom: 0px;
     --garden-gutter: 0px;
-    --garden-art: url("/images/brand/garden-1000.webp");
+    --garden-art: url("/images/brand/garden-indigo-1000.webp");
     --garden-art-width: 900px;
   }
   .shop-garden-sheet {
@@ -2605,6 +2650,12 @@ html:has(.shop) {
     grid-column: 1;
   }
   .shop-hero-copy > .shop-hero-logo {
+    display: none;
+  }
+  /* Phones keep the short band so the listings stay on the first screen:
+     the story is in "About the seller" and the records are a thumb away. */
+  .shop-hero-story,
+  .shop-hero-actions {
     display: none;
   }
   .shop-hero-copy > .shop-hero-logo + * {
@@ -3428,7 +3479,7 @@ html:has(.shop) {
       color-mix(in srgb, var(--color-garden) 58%, transparent) 62%,
       color-mix(in srgb, var(--color-garden) 72%, transparent)
     ),
-    url("/images/brand/garden-1000.webp") 38% 100% / 190% auto;
+    url("/images/brand/garden-indigo-1000.webp") 38% 100% / 190% auto;
   transform: translate3d(var(--crate-px, 0px), var(--crate-py, 0px), 0);
 }
 .shop .crate-stage3d canvas {

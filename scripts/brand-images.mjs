@@ -2,6 +2,7 @@
 // Re-run after replacing a source: node scripts/brand-images.mjs
 import sharp from "sharp";
 import { statSync } from "node:fs";
+import { toneGarden } from "./garden-tone.mjs";
 
 const src = (f) => `assets/brand-source/${f}`;
 const out = (f) => `public/images/brand/${f}`;
@@ -22,10 +23,25 @@ const jobs = [
   // own stretch. Saved near-lossless: next/image compresses it again.
   { in: "celestial-observatory.png", out: "celestial-2304.webp", w: 2304, q: 92, enlarge: true },
   ...[1000, 1536].map((w) => ({ in: "midnight-garden.png", out: `garden-${w}.webp`, w, q: 74 })),
+  // The garden wall as the shop uses it, re-toned into the hero's palette
+  // (garden-tone.mjs): indigo ground, burgundy flowers, gold left alone.
+  // The plain garden-*.webp above is the engraving's own colouring.
+  ...[1000, 1536].map((w) => ({
+    in: "midnight-garden.png", out: `garden-indigo-${w}.webp`, w, q: 74, tone: toneGarden,
+  })),
 ];
 
+// Optional filter: `node scripts/brand-images.mjs garden` runs only the
+// jobs whose output name contains that word.
+const only = process.argv[2];
+
 for (const j of jobs) {
+  if (only && !j.out.includes(only)) continue;
   let img = sharp(src(j.in)).resize({ width: j.w, kernel: "lanczos3" });
+  if (j.tone) {
+    const { data, info } = await img.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    img = sharp(j.tone(data, info.channels), { raw: info });
+  }
   if (j.enlarge) img = img.sharpen({ sigma: 0.7 });
   img = j.png
     ? img.png({ compressionLevel: 9, palette: true, quality: 90 })

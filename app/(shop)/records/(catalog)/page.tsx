@@ -112,6 +112,17 @@ export default async function RecordsPage() {
         <h1>
           <em>Curiouser and curiouser</em> finds for your turntable.
         </h1>
+        {/* The seller's own words, from "About the seller" in the footer. */}
+        <p className="shop-hero-story">
+          I&rsquo;m a late-onset audiophile thinning out a collection that got
+          away from me. Every record is play-graded under good light, and if
+          I&rsquo;m unsure between two grades, I use the lower one.
+        </p>
+        <div className="shop-hero-actions">
+          <a className="btn btn-primary shop-hero-cta" href="#records">
+            Browse the records ↓
+          </a>
+        </div>
         <div className="shop-hero-meta">
           {reviews ? <RatingLine summary={reviews} /> : null}
           <HowBuyingWorksLink />
