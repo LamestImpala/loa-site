@@ -1197,6 +1197,21 @@ html:has(.shop) {
     animation: discturn 10s linear infinite;
   }
 }
+/* A phone has no hover: there the disc lifts and turns while its card crosses
+   the middle of the screen (disc-peek.tsx sets .is-turning). */
+.record-card:has(.disc-peek.is-turning),
+.shop .record-compact:has(.disc-peek.is-turning) {
+  position: relative;
+  z-index: 6;
+}
+/* A shorter lift than the mouse gets: it comes unasked, so it stops just
+   short of the price and grade on the card above. */
+.disc-peek.is-turning {
+  transform: translateY(-30px);
+}
+.disc-peek.is-turning .disc-peek-face {
+  animation: discturn 10s linear infinite;
+}
 /* Cover and thumbs are lightbox buttons, not links to raw image files. */
 .record-cover-btn {
   display: block;
