@@ -21,7 +21,7 @@ export function BuyingStrip({ kind }: { kind: ItemKind }) {
           <li>Request by email or Reddit DM, no account</li>
           <li>PayPal invoice, I cover the fee</li>
           <li>{SHIPPING_SHORT[kind]}</li>
-          <li>Not as described? I&rsquo;ll make it right</li>
+          <li>{SELLER_INFO.guaranteeShort}</li>
         </ul>
         <a href="#how-buying-works">Full terms ↓</a>
       </div>
@@ -77,9 +77,10 @@ export function BuyingTerms({
         <div>
           <strong>Shipping:</strong> {SHIPPING[kind]}
         </div>
-        <div>
-          <strong>Not as described?</strong> Email me and I&rsquo;ll make it
-          right.
+        {/* #returns is the address given to Google Merchant Center as the
+            shop's return policy. */}
+        <div id="returns">
+          <strong>Returns:</strong> {SELLER_INFO.guarantee}
         </div>
         {trackRecord ? (
           <div>
