@@ -16,6 +16,7 @@ import { POSTER_TUBE_RATE, SHIPPING_PER_PARCEL, itemPath, itemSubtitle, kindOf }
 import { cleanDiscogsName, gradeInfo, isOnHold, splitPressing } from "./record-info.ts";
 import { discColourLines } from "./disc-style.ts";
 import { SHOP_HOST } from "./hosts.ts";
+import { todayInPhoenix, type ShippingPause } from "./shipping-pause.ts";
 
 const SITE = `https://${SHOP_HOST}`;
 
@@ -43,7 +44,53 @@ export type FeedEntry = {
   color?: string;
   google_product_category: number;
   product_type: string;
-  shipping: { service: string; price: string };
+  shipping: { service: string; price: string; handling: DayRange; transit: DayRange };
+};
+
+export type DayRange = { min: number; max: number };
+
+// Business days, as Google counts them (Monday to Friday). Packing: out the
+// door within two days of payment. Transit: USPS Media Mail's own range.
+export const HANDLING_DAYS: DayRange = { min: 0, max: 2 };
+export const TRANSIT_DAYS: DayRange = { min: 2, max: 8 };
+
+const dayAt = (day: string) => new Date(`${day}T12:00:00Z`);
+
+// Weekdays after `from` up to and including `to` (both YYYY-MM-DD): an
+// order on Tuesday that ships Friday has waited 3.
+export function businessDaysUntil(from: string, to: string) {
+  let n = 0;
+  const d = dayAt(from);
+  const end = dayAt(to).getTime();
+  while (d.getTime() < end) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6) n++;
+  }
+  return n;
+}
+
+/**
+ * How long an order placed today waits before it ships. Normally
+ * HANDLING_DAYS. Under an away notice (lib/shipping-pause.ts) it is the wait
+ * until the notice's ship day, so the delivery estimate on Google says what
+ * the banner on the shop says. The longer wait starts the day before the
+ * window opens, because Google reads the feed once a day and an order can
+ * arrive a day after it did; it ends with the last day away.
+ */
+export function handlingDays(pause: ShippingPause | null | undefined, today: string): DayRange {
+  if (!pause || today > pause.until) return HANDLING_DAYS;
+  const eve = dayAt(pause.from);
+  eve.setUTCDate(eve.getUTCDate() - 1);
+  if (today < eve.toISOString().slice(0, 10)) return HANDLING_DAYS;
+  const wait = Math.max(1, businessDaysUntil(today, pause.shipsOn));
+  return { min: wait, max: wait + HANDLING_DAYS.max };
+}
+
+export type FeedOptions = {
+  ownColours?: string | null; // the owner's wording for the disc (records.disc_colors)
+  pause?: ShippingPause | null; // the away notice, when one is set
+  now?: number;
 };
 
 const usd = (n: number) => `${n.toFixed(2)} USD`;
@@ -174,9 +221,9 @@ function posterDescription(r: DbRecord) {
  * One item as Google wants it, or null when it can't be listed: sold, no
  * price, no picture, or equipment. Equipment stays out because its shipping
  * is quoted per order and Google needs a shipping price up front.
- * `ownColours` is the owner's wording for the disc (records.disc_colors).
  */
-export function feedEntry(r: DbRecord, ownColours?: string | null, now = Date.now()): FeedEntry | null {
+export function feedEntry(r: DbRecord, opts: FeedOptions = {}): FeedEntry | null {
+  const { ownColours, pause, now = Date.now() } = opts;
   const kind = kindOf(r);
   if (kind === "gear") return null;
   if (r.sold || !r.listed) return null;
@@ -207,9 +254,13 @@ export function feedEntry(r: DbRecord, ownColours?: string | null, now = Date.no
     product_type: record
       ? ["Vinyl Records", r.genres?.[0]].filter(Boolean).join(" > ")
       : "Concert Posters",
-    shipping: record
-      ? { service: "USPS Media Mail", price: usd(SHIPPING_PER_PARCEL) }
-      : { service: "USPS", price: usd(POSTER_TUBE_RATE) },
+    shipping: {
+      ...(record
+        ? { service: "USPS Media Mail", price: usd(SHIPPING_PER_PARCEL) }
+        : { service: "USPS", price: usd(POSTER_TUBE_RATE) }),
+      handling: handlingDays(pause, todayInPhoenix(new Date(now))),
+      transit: TRANSIT_DAYS,
+    },
   };
 }
 
@@ -245,18 +296,28 @@ function itemXml(e: FeedEntry) {
     ...(e.color ? [tag("color", e.color)] : []),
     tag("google_product_category", e.google_product_category),
     tag("product_type", e.product_type),
-    `<g:shipping>${tag("country", "US")}${tag("service", e.shipping.service)}${tag("price", e.shipping.price)}</g:shipping>`,
+    // Times inside the shipping block are what Google shows as the delivery
+    // estimate, and they take priority over the account's own setting.
+    `<g:shipping>${[
+      tag("country", "US"),
+      tag("service", e.shipping.service),
+      tag("price", e.shipping.price),
+      tag("min_handling_time", e.shipping.handling.min),
+      tag("max_handling_time", e.shipping.handling.max),
+      tag("min_transit_time", e.shipping.transit.min),
+      tag("max_transit_time", e.shipping.transit.max),
+    ].join("")}</g:shipping>`,
     "</item>",
   ].join("\n");
 }
 
 export function feedEntries(
   items: DbRecord[],
-  ownColours: Record<number, string> = {},
-  now = Date.now()
+  opts: { colours?: Record<number, string>; pause?: ShippingPause | null; now?: number } = {}
 ): FeedEntry[] {
+  const { colours = {}, pause, now = Date.now() } = opts;
   return items
-    .map((r) => feedEntry(r, ownColours[r.id], now))
+    .map((r) => feedEntry(r, { ownColours: colours[r.id], pause, now }))
     .filter((e): e is FeedEntry => e !== null);
 }
 
