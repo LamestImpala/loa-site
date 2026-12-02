@@ -122,13 +122,13 @@ export type SellerInfo = {
   guaranteeShort: string;
 };
 
-// The return policy's numbers, in one place: the footer, the buying terms and
-// every item page print the sentence built from them. Google Merchant Center
-// reads the policy off the site (it wants the case, the window, who pays for
-// the return and when the refund comes), so change these and the Merchant
-// Center return policy together.
+// The return policy's numbers, in one place. /returns sets the terms out in
+// full; the footer, the buying terms and every item page print the one-line
+// version built from the same numbers (SELLER_INFO.guarantee). Google
+// Merchant Center's return settings have to say the same thing, so change
+// the two together.
 export const RETURN_WINDOW_DAYS = 14;
-export const REFUND_WITHIN_BUSINESS_DAYS = 2;
+export const REFUND_BUSINESS_DAYS = 3;
 const CONTACT_EMAIL = "orders@curiouserrecords.com";
 
 export const SELLER_INFO: SellerInfo = {
@@ -141,6 +141,6 @@ export const SELLER_INFO: SellerInfo = {
   shipping: "$6 USPS Media Mail for 1–2 records (USA); free shipping on 3 or more. Records ship outside the jacket in a proper LP mailer.",
   posterShipping: "$12 flat (USA) for any number of posters, rolled together in a sturdy tube.",
   gearShipping: "Shipping is quoted per order — I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",
-  guarantee: `Not as described? Email ${CONTACT_EMAIL} within ${RETURN_WINDOW_DAYS} days of delivery. I'll send a prepaid return label and refund you in full within ${REFUND_WITHIN_BUSINESS_DAYS} business days of it arriving back.`,
+  guarantee: `Not as described? Email ${CONTACT_EMAIL} within ${RETURN_WINDOW_DAYS} days of delivery. I'll send a prepaid return label and refund you in full within ${REFUND_BUSINESS_DAYS} business days of it arriving back.`,
   guaranteeShort: `Not as described? Free ${RETURN_WINDOW_DAYS}-day returns`,
 };
