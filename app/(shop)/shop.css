@@ -3030,6 +3030,36 @@ html:has(.shop) {
   display: grid;
   gap: 2px;
 }
+/* "Send me photos first": one tap instead of typing the ask. */
+.shop-dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  cursor: pointer;
+}
+.shop-dialog-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--color-accent);
+}
+.shop-dialog-check > span {
+  display: grid;
+  gap: 2px;
+}
+.shop-dialog-check-hint {
+  font-size: 13px;
+  color: var(--color-neutral-700);
+}
+.shop-dialog-check:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-100);
+}
 .shop-dialog-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;

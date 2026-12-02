@@ -18,6 +18,29 @@ export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const SHOP_URL = "https://curiouserrecords.com";
 export const ADMIN_REQUESTS_URL = `${ADMIN_URL}/sell#requests`;
 
+// "Send me photos first": a tick box on the request box, offered when an
+// item has no photos of the actual copy. The ask has no column of its own.
+// It is saved as this fixed first line of the request's note, which the
+// admin's Sell page turns back into a pill (splitPhotosFirst). Being fixed
+// wording, not the buyer's, the confirmation email may repeat the ask.
+export const PHOTOS_FIRST_NOTE =
+  "Photos first, please: send photos of the actual copy before the invoice.";
+
+// The note as saved: the photos line, then whatever the buyer typed.
+export function savedMessage(message: string | null, wantsPhotos: boolean): string | null {
+  if (!wantsPhotos) return message;
+  return message ? `${PHOTOS_FIRST_NOTE}\n\n${message}`.slice(0, MAX_MESSAGE) : PHOTOS_FIRST_NOTE;
+}
+
+// A saved note back into its two parts.
+export function splitPhotosFirst(message: string | null): {
+  wantsPhotos: boolean;
+  note: string | null;
+} {
+  if (!message?.startsWith(PHOTOS_FIRST_NOTE)) return { wantsPhotos: false, note: message };
+  return { wantsPhotos: true, note: message.slice(PHOTOS_FIRST_NOTE.length).trim() || null };
+}
+
 const REF_CODE_RE = new RegExp(`^CR-[${REF_CODE_ALPHABET}]{4}$`);
 
 export type OrderRequestBody =
@@ -27,6 +50,7 @@ export type OrderRequestBody =
       buyerName: string | null;
       buyerEmail: string;
       message: string | null;
+      wantsPhotos: boolean;
     }
   | {
       // The Reddit DM path: the browser already put its ref code in the DM,
@@ -35,6 +59,7 @@ export type OrderRequestBody =
       recordIds: number[];
       buyerUsername: string | null;
       refCode: string | null;
+      wantsPhotos: boolean;
     };
 
 export type ParsedBody =
@@ -56,6 +81,7 @@ export function parseOrderRequestBody(raw: unknown): ParsedBody {
   ) {
     return { ok: false, error: "Pick at least one record" };
   }
+  const wantsPhotos = b.wants_photos === true;
   if (b.channel === "reddit") {
     const code = typeof b.ref_code === "string" ? b.ref_code.trim().toUpperCase() : "";
     if (code && !REF_CODE_RE.test(code)) return { ok: false, error: "Invalid request" };
@@ -71,6 +97,7 @@ export function parseOrderRequestBody(raw: unknown): ParsedBody {
         recordIds: ids as number[],
         buyerUsername: handle || null,
         refCode: code || null,
+        wantsPhotos,
       },
     };
   }
@@ -89,6 +116,7 @@ export function parseOrderRequestBody(raw: unknown): ParsedBody {
       buyerName: name || null,
       buyerEmail: email,
       message: message || null,
+      wantsPhotos,
     },
   };
 }
@@ -98,6 +126,8 @@ export type RequestEmailArgs = {
   buyerName: string | null;
   buyerEmail: string;
   message: string | null;
+  // The buyer ticked "send me photos first".
+  wantsPhotos?: boolean;
   items: BundleItem[];
   // The away notice in force when the request came in, if any.
   shippingPause?: ShippingPause | null;
@@ -148,6 +178,10 @@ export function buyerDisplay(name: string | null, email: string): string {
   return name ? `${name} <${email}>` : email;
 }
 
+const PHOTOS_ASK_ADMIN = "They asked for photos of the actual copy before the invoice.";
+const PHOTOS_ASK_BUYER =
+  "You asked to see photos of the actual copy first. I'll send them before any invoice.";
+
 // To the admin: everything needed to act without opening the portal, with
 // Reply-To the buyer so a Gmail reply goes straight to them.
 export function adminNotificationEmail(a: RequestEmailArgs) {
@@ -161,6 +195,7 @@ export function adminNotificationEmail(a: RequestEmailArgs) {
     "",
     q.text,
     "",
+    a.wantsPhotos ? `${PHOTOS_ASK_ADMIN}\n` : "",
     a.message ? `Their note:\n${a.message}\n` : "",
     `Load it into the sale desk: ${ADMIN_REQUESTS_URL}`,
     `Reply to this email to answer ${a.buyerEmail}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.`,
@@ -168,6 +203,8 @@ export function adminNotificationEmail(a: RequestEmailArgs) {
     .filter((l) => l !== "")
     .join("\n");
   const html = `<p><strong>${escapeHtml(who)}</strong> wants to buy ${what} (Ref: <code>${a.refCode}</code>).</p>${q.html}${
+    a.wantsPhotos ? `<p><strong>${PHOTOS_ASK_ADMIN}</strong></p>` : ""
+  }${
     a.message ? `<p><em>Their note:</em></p><blockquote>${escapeHtml(a.message).replace(/\n/g, "<br>")}</blockquote>` : ""
   }<p><a href="${ADMIN_REQUESTS_URL}">Load it into the sale desk</a></p><p style="color:#666">Reply to this email to answer ${escapeHtml(a.buyerEmail)}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.</p>`;
   return { to: ADMIN_EMAIL, subject, text, html, replyTo: a.buyerEmail };
@@ -257,6 +294,7 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
     "",
     `Ref: ${a.refCode}`,
     "",
+    ...(a.wantsPhotos ? [PHOTOS_ASK_BUYER, ""] : []),
     `I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods & Services invoice (I cover the fee), sent to this email once we've settled the list. ${ships}`,
     "",
     ...(away ? [away, ""] : []),
@@ -264,7 +302,9 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
   ]
     .filter((l) => l !== "")
     .join("\n");
-  const html = `<p>${escapeHtml(hi)}</p><p>Thanks for your request from <a href="${SHOP_URL}">curiouserrecords.com</a>. Here's what you asked about:</p>${q.html}<p>Ref: <code>${a.refCode}</code></p><p>I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods &amp; Services invoice (I cover the fee), sent to this email once we've settled the list. ${escapeHtml(ships)}</p>${
+  const html = `<p>${escapeHtml(hi)}</p><p>Thanks for your request from <a href="${SHOP_URL}">curiouserrecords.com</a>. Here's what you asked about:</p>${q.html}<p>Ref: <code>${a.refCode}</code></p>${
+    a.wantsPhotos ? `<p>${escapeHtml(PHOTOS_ASK_BUYER)}</p>` : ""
+  }<p>I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods &amp; Services invoice (I cover the fee), sent to this email once we've settled the list. ${escapeHtml(ships)}</p>${
     away ? `<p><strong>${escapeHtml(away)}</strong></p>` : ""
   }<p>— Curiouser Records</p>`;
   return { to: a.buyerEmail, subject, text, html, replyTo: ORDERS_ADDRESS };
