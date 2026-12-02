@@ -119,22 +119,28 @@ export type SellerInfo = {
   posterShipping: string;
   gearShipping: string;
   guarantee: string;
+  guaranteeShort: string;
 };
+
+// The return policy's numbers, in one place. /returns sets the terms out in
+// full; the footer, the buying terms and every item page print the one-line
+// version built from the same numbers (SELLER_INFO.guarantee). Google
+// Merchant Center's return settings have to say the same thing, so change
+// the two together.
+export const RETURN_WINDOW_DAYS = 14;
+export const REFUND_BUSINESS_DAYS = 3;
+const CONTACT_EMAIL = "orders@curiouserrecords.com";
 
 export const SELLER_INFO: SellerInfo = {
   pageTitle: "Records for Sale",
   redditUsername: "ShroomHog", // shown on the page and used for "Request to buy" links
-  contactEmail: "orders@curiouserrecords.com", // the shop's mailbox; replies land in /admin
+  contactEmail: CONTACT_EMAIL, // the shop's mailbox; replies land in /admin
   location: "Phoenix, AZ",
   contact: "Request to buy by email or Reddit DM. First come, first served.",
   payment: "PayPal G&S (invoice sent after claim). I cover the G&S fee.",
   shipping: "$6 USPS Media Mail for 1–2 records (USA); free shipping on 3 or more. Records ship outside the jacket in a proper LP mailer.",
   posterShipping: "$12 flat (USA) for any number of posters, rolled together in a sturdy tube.",
   gearShipping: "Shipping is quoted per order — I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",
-  guarantee: "Something not as described? Email me and I'll make it right.",
+  guarantee: `Not as described? Email ${CONTACT_EMAIL} within ${RETURN_WINDOW_DAYS} days of delivery. I'll send a prepaid return label and refund you in full within ${REFUND_BUSINESS_DAYS} business days of it arriving back.`,
+  guaranteeShort: `Not as described? Free ${RETURN_WINDOW_DAYS}-day returns`,
 };
-
-// The return terms, set out in full on /returns. Google Merchant Center's
-// return settings have to say the same thing, so change the two together.
-export const RETURN_WINDOW_DAYS = 14;
-export const REFUND_BUSINESS_DAYS = 3;

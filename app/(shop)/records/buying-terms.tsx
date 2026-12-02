@@ -22,7 +22,7 @@ export function BuyingStrip({ kind }: { kind: ItemKind }) {
           <li>Request by email or Reddit DM, no account</li>
           <li>PayPal invoice, I cover the fee</li>
           <li>{SHIPPING_SHORT[kind]}</li>
-          <li>Not as described? I&rsquo;ll make it right</li>
+          <li>{SELLER_INFO.guaranteeShort}</li>
         </ul>
         <a href="#how-buying-works">Full terms ↓</a>
       </div>
@@ -79,8 +79,8 @@ export function BuyingTerms({
           <strong>Shipping:</strong> {SHIPPING[kind]}
         </div>
         <div>
-          <strong>Not as described?</strong> Email me and I&rsquo;ll make it
-          right. <Link href="/returns">Return policy</Link>
+          <strong>Returns:</strong> {SELLER_INFO.guarantee}{" "}
+          <Link href="/returns">Return policy</Link>
         </div>
         {trackRecord ? (
           <div>
