@@ -524,7 +524,9 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                 <ul className="rp-terms">
                   <li>{shipping}</li>
                   <li>{SELLER_INFO.payment}</li>
-                  <li>{SELLER_INFO.guarantee}</li>
+                  <li>
+                    {SELLER_INFO.guarantee} <Link href="/returns">Return policy</Link>
+                  </li>
                   {trackRecord ? <li>{trackRecord}, all from my own shelves.</li> : null}
                 </ul>
               </section>

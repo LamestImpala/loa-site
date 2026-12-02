@@ -3256,6 +3256,17 @@ html:has(.shop) {
   justify-content: center;
   margin: var(--space-6) 0 0;
 }
+/* — /returns: the return policy, as the same ruled list as the buying
+   terms — */
+.shop-policy {
+  margin-bottom: var(--space-8);
+}
+.shop-policy-note {
+  max-width: 720px;
+  margin: var(--space-4) 0 0;
+  font-size: 14px;
+  color: var(--color-neutral-700);
+}
 .shop-reviews-list li:target {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;

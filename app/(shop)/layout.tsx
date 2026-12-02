@@ -151,7 +151,9 @@ export default async function ShopLayout({
                 "."
               )}
             </p>
-            <p>{SELLER_INFO.guarantee}</p>
+            <p>
+              {SELLER_INFO.guarantee} <Link href="/returns">Return policy</Link>
+            </p>
           </div>
           <div className="shop-footer-grades">
             <div className="head">Grade cheat-sheet</div>
@@ -174,7 +176,8 @@ export default async function ShopLayout({
               <Link href="/equipment">Equipment</Link> ·{" "}
             </>
           )}
-          <Link href="/reviews">Reviews</Link>
+          <Link href="/reviews">Reviews</Link> ·{" "}
+          <Link href="/returns">Returns</Link>
           <br />
           curiouserrecords.com ·{" "}
           <a href={`mailto:${SELLER_INFO.contactEmail}`}>

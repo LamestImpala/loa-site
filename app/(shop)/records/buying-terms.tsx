@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FREE_SHIPPING_MIN, SELLER_INFO } from "@/lib/records";
 import type { ItemKind } from "@/lib/supabase";
 
@@ -11,8 +12,8 @@ const SHIPPING_SHORT: Record<ItemKind, string> = {
 // "How buying works" in four facts, at the top of the sheet: a buyer who
 // only browses never scrolls down to the full terms under the listings, so
 // the essentials sit above the search box and link down to the rest. (If
-// FAQ answers come — international shipping, returns, holds — they would
-// start here.)
+// FAQ answers come — international shipping, holds — they would start
+// here. Returns have their own page, /returns, linked from the full terms.)
 export function BuyingStrip({ kind }: { kind: ItemKind }) {
   return (
     <aside className="shop-shell shop-buying-strip" aria-label="How buying works">
@@ -79,7 +80,7 @@ export function BuyingTerms({
         </div>
         <div>
           <strong>Not as described?</strong> Email me and I&rsquo;ll make it
-          right.
+          right. <Link href="/returns">Return policy</Link>
         </div>
         {trackRecord ? (
           <div>
