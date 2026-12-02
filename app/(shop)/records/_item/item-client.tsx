@@ -312,6 +312,7 @@ export function RecordBuyBox({
         bundleRecords={bundle.selectedRecords}
         redditPostUrl={redditPostUrl}
         onClose={closeSheet}
+        onRemove={bundle.remove}
         announce={setLiveMessage}
       />
       <span className="visually-hidden" aria-live="polite">

@@ -315,22 +315,6 @@ export default function Crate({
         </div>
         )}
 
-        {use3d ? (
-          <p className="crate-disc-note">
-            Disc colors here are an approximation, not the real disc. For the most accurate look
-            at the disc you&rsquo;re buying, check{" "}
-            <a
-              href={discogsUrl(current)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => track(current.id, "discogs_click")}
-            >
-              its photos on Discogs ↗
-            </a>
-            .
-          </p>
-        ) : null}
-
         <div className="crate-nav">
           <button
             type="button"
@@ -365,6 +349,22 @@ export default function Crate({
             ? "Tap the lifted record or one further back, swipe, or use the ← → keys."
             : "Tap the front record, swipe, or use the ← → keys."}
         </p>
+        {/* Below the controls, so the bin and its buttons stay together. */}
+        {use3d ? (
+          <p className="crate-disc-note">
+            Disc colors here are an approximation, not the real disc. For the most accurate look
+            at the disc you&rsquo;re buying, check{" "}
+            <a
+              href={discogsUrl(current)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track(current.id, "discogs_click")}
+            >
+              its photos on Discogs ↗
+            </a>
+            .
+          </p>
+        ) : null}
       </div>
 
       <div className="card elev-sm crate-plate">

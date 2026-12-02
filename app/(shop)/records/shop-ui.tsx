@@ -90,6 +90,28 @@ export function trackVisit(path: string) {
   }
 }
 
+// Views already logged this page load.
+const sentViews = new Set<string>();
+
+// Logs that a shopper is browsing in a view other than the default covers
+// grid, so it can be seen whether anyone finds the crate. Saved as a page
+// visit under /records/view/<view>: "Interest by day" counts sessions, not
+// rows, so these never inflate it.
+export function trackView(view: "full" | "crate") {
+  try {
+    if (localStorage.getItem("cr_no_track")) return;
+    if (sentViews.has(view)) return;
+    sentViews.add(view);
+    sendTrack({
+      event: "visit",
+      path: `/records/view/${view}`,
+      session_id: trackingSessionId(),
+    });
+  } catch {
+    // Tracking must never break the shop.
+  }
+}
+
 function sendTrack(body: Record<string, unknown>) {
   const payload = JSON.stringify(body);
   // sendBeacon survives the new-tab navigation on "Request to buy".
@@ -227,6 +249,7 @@ export function useBundle(records: DbRecord[]) {
         writeBundle([...current, id]);
       }
     },
+    remove: (id: number) => writeBundle(readBundle().filter((x) => x !== id)),
     clear: () => writeBundle([]),
     selectedRecords,
   };
@@ -449,12 +472,16 @@ export function BuyDialog({
   bundleRecords,
   redditPostUrl,
   onClose,
+  onRemove,
   announce,
 }: {
   sheet: BuySheet | null;
   bundleRecords: DbRecord[];
   redditPostUrl: string;
   onClose: (sentBundle: boolean) => void;
+  // Takes one item out of the bundle (useBundle().remove), so a buyer can
+  // drop a record here instead of hunting for it in the catalog.
+  onRemove?: (id: number) => void;
   announce: (message: string) => void;
 }) {
   // Optional Reddit handle typed on the buy sheet; saved with the request so
@@ -476,6 +503,10 @@ export function BuyDialog({
   const quote = bundleBreakdown(items);
   const hasPost = Boolean(redditPostUrl);
   const pause = useShippingPause();
+  // Only a bundle of several, and only before it is sent: the last item
+  // stays (Close leaves the sheet), and a sent request is what it is.
+  const canRemove =
+    !!onRemove && sheet?.kind === "bundle" && items.length > 1 && emailStatus.kind === "idle";
 
   function close() {
     const sentBundle = emailStatus.kind === "sent" && sheet?.kind === "bundle";
@@ -615,7 +646,23 @@ export function BuyDialog({
                     </>
                   ) : null}
                 </span>
-                <span>${r.price}</span>
+                <span className="shop-dialog-item-end">
+                  ${r.price}
+                  {canRemove ? (
+                    <button
+                      type="button"
+                      className="shop-dialog-item-remove"
+                      aria-label={`Remove ${r.artist} — ${r.title} from your bundle`}
+                      title="Remove from bundle"
+                      onClick={() => {
+                        onRemove?.(r.id);
+                        announce(`Removed ${r.artist} — ${r.title} from your bundle.`);
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>

@@ -683,6 +683,7 @@ export default function ItemsClient({
         bundleRecords={selected}
         redditPostUrl={redditPostUrl}
         onClose={closeBuySheet}
+        onRemove={bundle.remove}
         announce={setLiveMessage}
       />
       <PhotoLightbox state={lightbox} onChange={setLightbox} />
