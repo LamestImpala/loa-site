@@ -6,7 +6,8 @@ import { discPixels, discSeed } from "@/lib/disc-paint";
 
 // A coloured pressing shows a sliver of its disc above the cover in the Cards
 // and Covers views; on hover it lifts out of the sleeve and turns (shop.css,
-// .disc-peek). Plain black never reaches here (discStyle() returns null for
+// .disc-peek). A phone has no hover, so there it does the same while its card
+// crosses the middle of the screen. Plain black never reaches here (discStyle() returns null for
 // it) and a picture disc can't be drawn from words, so both show nothing.
 // Decoration only: the colour is in words on the record page.
 //
@@ -25,9 +26,33 @@ const idle = (run: () => void) =>
 const cancelIdle = (id: number) =>
   typeof cancelIdleCallback === "function" ? cancelIdleCallback(id) : clearTimeout(id);
 
+// The middle of the screen, for phones: a strip a little shorter than a cover,
+// so one row of discs is out at a time. One observer serves every disc.
+const BAND = "-44% 0px -44% 0px";
+let band: IntersectionObserver | null = null;
+const inBand = new WeakMap<Element, (on: boolean) => void>();
+
+function watchBand(el: Element, set: (on: boolean) => void) {
+  band ??= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) inBand.get(e.target)?.(e.isIntersecting);
+    },
+    { rootMargin: BAND }
+  );
+  inBand.set(el, set);
+  band.observe(el);
+  return () => {
+    band?.unobserve(el);
+    inBand.delete(el);
+    set(false);
+  };
+}
+
 export function DiscPeek({ id, style }: { id: number; style: DiscStyle | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const peek = useRef<HTMLSpanElement>(null);
   const [ready, setReady] = useState(false);
+  const [turning, setTurning] = useState(false);
   const show = !!style && style.mode !== "picture" && style.colors.length > 0;
   const key = show
     ? `${id}|${style.mode}|${style.parts ?? ""}|${style.colors.map((c) => c.hex + c.alpha).join("|")}`
@@ -72,10 +97,21 @@ export function DiscPeek({ id, style }: { id: number; style: DiscStyle | undefin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, key]);
 
+  useEffect(() => {
+    // The cover, not the disc: the disc moves when it lifts, and watching it
+    // would have it flicker at the edge of the strip.
+    const cover = peek.current?.parentElement;
+    if (!cover || !show) return;
+    if (!window.matchMedia("(hover: none)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    return watchBand(cover, setTurning);
+  }, [show]);
+
   if (!show) return null;
   return (
     <span
-      className="disc-peek"
+      ref={peek}
+      className={`disc-peek${turning ? " is-turning" : ""}`}
       style={{ "--disc": discFace(style) } as CSSProperties}
       aria-hidden="true"
     >
