@@ -9,6 +9,7 @@ import { PageHeader, Tabs } from "../_shell/primitives";
 import { useWorklist } from "../_shell/use-worklist";
 import { Closed } from "./closed";
 import { Conversations } from "./conversations";
+import { Junk } from "./junk";
 import { AwaitingPayment, JustPaid } from "./open-orders";
 import { usePasteDm } from "./paste-dm";
 import { SaleDesk } from "./sale-desk";
@@ -19,10 +20,13 @@ import { useDesk } from "./use-desk";
 // page; the sale desk stays beside them, so a request is loaded, priced
 // and invoiced without losing sight of what the buyer said. Once paid, an
 // order moves down the Ship pages: Pick → Pack → Labels → Drop off.
-// ?view=closed shows what has left the open list.
+// ?view=closed shows what has left the open list; ?view=junk shows the
+// mail the junk filter kept out of it.
 export function SellPage() {
-  const { records, orders, invoices, saleIds } = useAdmin();
-  const closedView = useSearchParams().get("view") === "closed";
+  const { records, orders, invoices, saleIds, junkMessages } = useAdmin();
+  const view = useSearchParams().get("view");
+  const closedView = view === "closed";
+  const junkView = view === "junk";
   const work = useWorklist();
   const desk = useDesk();
   const paste = usePasteDm();
@@ -49,15 +53,23 @@ export function SellPage() {
           {
             href: "/admin/sell",
             label: "Open",
-            active: !closedView,
+            active: !closedView && !junkView,
             count: sellCount(work),
             countLabel: "waiting on you",
           },
           { href: "/admin/sell?view=closed", label: "Closed", active: closedView },
+          {
+            href: "/admin/sell?view=junk",
+            // A plain number, not a badge: junk isn't work waiting.
+            label: junkMessages.length > 0 ? `Junk (${junkMessages.length})` : "Junk",
+            active: junkView,
+          },
         ]}
       />
       {closedView ? (
         <Closed />
+      ) : junkView ? (
+        <Junk />
       ) : (
         <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-start">
           {/* The desk comes first on a phone, and stays put beside the

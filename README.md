@@ -105,6 +105,19 @@ PayPal invoice, and it is kept on the order (`orders.buyer_email`), so the
 Reddit-only actions (trade confirmation, buyer nudge, thread URL) stay hidden
 for them.
 
+**Junk filter.** Before a message is saved, `/api/email-inbound` asks
+`lib/admin/junk.ts` whether it is junk. Junk is still saved (status `junk`,
+with the reason) but stays out of Conversations and is not copied to Gmail;
+the Sell page's **Junk** view lists the last 14 days with a **Not junk**
+button. Mail from anyone the shop has dealt with (a buyer on a request or an
+order, an address the shop has written to, a message carrying a real ref
+code) is never checked. For strangers the checks are: a subject or sender
+name claiming a service such as Microsoft from somewhere else, a mailbox or
+password notice linking off the sender's own site, mailing-list wording or
+headers, and the same body sent again within a week. The admin's own call
+outranks all of it (`shop_sender_rules`): **Junk** on a conversation blocks
+that address, **Not junk** allows it for good.
+
 Setup, once:
 
 1. Resend → Domains → add `curiouserrecords.com`; add the DKIM/SPF records it
@@ -120,8 +133,9 @@ Setup, once:
    SMTP `smtp.resend.com`, port 465 (SSL), username `resend`, password = a
    sending-only Resend API key. The confirmation code lands in Messages.
 
-Schema: `supabase/migrations/20261025_shop_email.sql`. Rules with tests:
-`lib/order-request.ts`, `lib/resend-webhook.ts`, `lib/admin/messages.ts`,
+Schema: `supabase/migrations/20261025_shop_email.sql` and
+`20261204_shop_message_junk.sql`. Rules with tests: `lib/order-request.ts`,
+`lib/resend-webhook.ts`, `lib/admin/messages.ts`, `lib/admin/junk.ts`,
 `lib/admin/buyers.ts`; mail in `lib/email.ts`.
 
 ## Delivery tracking
