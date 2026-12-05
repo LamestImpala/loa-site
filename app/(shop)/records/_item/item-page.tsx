@@ -36,6 +36,7 @@ import {
   getTopShelfIds,
 } from "../data";
 import { CelestialBand, GardenWall } from "../shop-hero";
+import { withFigures } from "../figures";
 import { DiscogsLink, RecordBuyBox, RecordGallery } from "./item-client";
 
 /*
@@ -352,7 +353,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                     {cleanDiscogsName(r.artist)}
                   </Link>
                 </p>
-                <h1 className="rp-title">{r.title}</h1>
+                <h1 className="rp-title">{withFigures(r.title)}</h1>
                 <p className="rp-sub">
                   {actualKind === "record"
                     ? [spec.year, spec.label, r.collection].filter(Boolean).join(" · ")

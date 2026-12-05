@@ -27,6 +27,7 @@ import {
 import type { DbRecord } from "@/lib/supabase";
 import { shippingPauseSentence, shippingPauseShort } from "@/lib/shipping-pause";
 import { useShippingPause } from "../shipping-pause";
+import { withFigures } from "./figures";
 
 // ── Interest tracking ────────────────────────────────────────────────────
 
@@ -923,7 +924,7 @@ export function PhotoLightbox({
         >
           <div className="shop-lightbox-top">
             <span className="shop-lightbox-title">
-              {state.record.artist} — {state.record.title}
+              {withFigures(`${state.record.artist} — ${state.record.title}`)}
             </span>
             <span className="shop-lightbox-count">
               {state.index + 1} / {photos.length}

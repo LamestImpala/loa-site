@@ -11,6 +11,7 @@ import {
 import { cleanDiscogsName, discogsUrl, dropPct, isOnHold, isReduced } from "@/lib/record-info";
 import { KIND_PLURALS, kindOf } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
+import { withFigures } from "../figures";
 import {
   BundleBar,
   BundleToggle,
@@ -278,7 +279,7 @@ export function RecordBuyBox({
           <div className="shop-shell rp-buybar-inner">
             <span className="rp-buybar-name">
               <span className="rp-buybar-artist">{cleanDiscogsName(r.artist)}</span>
-              <span className="rp-buybar-title">{r.title}</span>
+              <span className="rp-buybar-title">{withFigures(r.title)}</span>
             </span>
             <span className="rp-buybar-price">
               <span className="record-price">${r.price}</span>
