@@ -3734,3 +3734,48 @@ html:has(.shop) {
     animation: none;
   }
 }
+
+/* ── Phones: reading text a size up ───────────────────────────────────
+   Held at arm's length, the passages a buyer actually reads (terms, grades,
+   pressing details, tracklists, reviews, the request form) were 14–15px.
+   Here they come up to 15–16px. Buttons, chips, tabs and the nav keep
+   their sizes, so nothing in a row wraps. Last in the file so it outranks
+   the base rules it restates. */
+@media (max-width: 640px) {
+  .shop {
+    font-size: 16px;
+  }
+  .shop-terms-list,
+  .shop-quote blockquote,
+  .shop-footer-about p,
+  .shop-dialog-body,
+  .rp-note,
+  .rp-top-shelf,
+  .record-title {
+    font-size: 16px;
+  }
+  .shop-notice,
+  .shop-footer-grades,
+  .rp-grades > div,
+  .rp-specs > div,
+  .rp-side li,
+  .rp-terms {
+    font-size: 15.5px;
+  }
+  .shop-drop-chip,
+  .shop-policy-note,
+  .rp-sub,
+  .rp-buy-note,
+  .rp-related-title {
+    font-size: 15px;
+  }
+  .record-notes,
+  .shop-dialog-hint,
+  .shop-dialog-field,
+  .shop-dialog-next {
+    font-size: 14.5px;
+  }
+  .record-meta {
+    font-size: 14px;
+  }
+}
