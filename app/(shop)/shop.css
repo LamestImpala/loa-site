@@ -1869,21 +1869,55 @@ html:has(.shop) {
   font-size: 12.5px;
   color: var(--color-neutral-700);
 }
-/* What Top Shelf means, above the list while its chip is picked */
-.shop-top-shelf-note {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-3);
-  flex-wrap: wrap;
+/* What Top Shelf means, above the list while its chip is picked. Set like a
+   book's epigraph, not a box: the brass plate between two gold rules, the
+   note in Fell italic beneath. (Not a .card: .shop .card stacks its children
+   and would outrank these rules.) */
+.shop .shop-top-shelf-note {
   margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  text-align: center;
 }
-.shop-top-shelf-note p {
-  margin: 0;
-  flex: 1 1 20rem;
-  font-size: 15px;
-  line-height: 1.5;
+.shop .shop-top-shelf-note-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+/* Gold rules that fade out toward the page edges, a star where each meets
+   the plate. */
+.shop .shop-top-shelf-note-head::before,
+.shop .shop-top-shelf-note-head::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    to var(--fade, left),
+    var(--color-accent-2),
+    transparent
+  );
+}
+.shop .shop-top-shelf-note-head::after {
+  --fade: right;
+}
+.shop .shop-top-shelf-note .tag::before,
+.shop .shop-top-shelf-note .tag::after {
+  content: "✦";
+  font-size: 8px;
+  color: var(--color-accent-2-300);
+}
+.shop .shop-top-shelf-note .tag {
+  gap: 7px;
+  padding: 3px 10px;
+}
+.shop .shop-top-shelf-note p {
+  margin: 0 auto;
+  max-width: 44rem;
+  font-family: var(--font-heading);
+  font-style: italic;
+  font-size: 17px;
+  line-height: 1.4;
   color: var(--color-neutral-800);
+  text-wrap: balance;
 }
 .rp-top-shelf {
   margin: 0 0 var(--space-4);
