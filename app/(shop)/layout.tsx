@@ -22,9 +22,22 @@ import { getListedItems, getShippingPause } from "./records/data";
 // small-caps cut for labels.
 const fell = IM_Fell_English({
   weight: "400",
-  style: ["normal", "italic"],
+  style: "normal",
   subsets: ["latin"],
   variable: "--font-fell",
+});
+// The italic is declared on its own so it isn't preloaded: few pages set
+// any (the home page's tagline does), and on a slow phone its 57 KB held
+// up the first paint of every page. It is the same "IM Fell English"
+// family, so --font-fell picks it up for italic text; the browser fetches
+// it when italic first shows.
+const fellItalic = IM_Fell_English({
+  weight: "400",
+  style: "italic",
+  subsets: ["latin"],
+  preload: false,
+  // Only so the face is on the page: nothing reads this variable.
+  variable: "--font-fell-italic",
 });
 
 const fellSC = IM_Fell_English_SC({
@@ -110,7 +123,7 @@ export default async function ShopLayout({
   const hasDrops = forSale.some((r) => isReduced(r));
   return (
     <div
-      className={`shop ${fell.variable} ${fellSC.variable} ${alice.variable} ${caslon.variable}`}
+      className={`shop ${fell.variable} ${fellItalic.variable} ${fellSC.variable} ${alice.variable} ${caslon.variable}`}
     >
       <a className="shop-skip-link" href="#records">
         Skip to the listings

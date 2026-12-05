@@ -1,5 +1,22 @@
+import { preload } from "react-dom";
 import { CelestialArt } from "./celestial-art";
 import { HeroLogo } from "./logo-zoom";
+
+// The garden wall is a CSS background, which the browser only finds once
+// the stylesheet has loaded and the page is laid out. On wider screens it
+// fills the margins of the first screen, so its AVIF (the file shop.css
+// picks there; same path and 641px break) is preloaded to start with the
+// fonts. Not on phones: the garden is a thin band there, and its bytes
+// would hold up the hero art and the covers. Nor the celestial strip: it
+// is 40px tall, and Next renders the 404 (which has one) on every page,
+// so its preload went out on the home page too.
+function preloadGarden() {
+  preload("/images/brand/garden-indigo-1536.avif", {
+    as: "image",
+    type: "image/avif",
+    media: "(min-width: 641px)",
+  });
+}
 
 // The title band shared by Records, Posters and Equipment: the emblem and a
 // few lines of copy on an ivory leaf at left, a strip of the
@@ -34,6 +51,7 @@ export function CelestialBand() {
 // Wraps everything below the hero: the midnight-garden wallpaper as the
 // wall, with the listings on an ivory sheet hung in front of it.
 export function GardenWall({ children }: { children: React.ReactNode }) {
+  preloadGarden();
   return (
     <div className="shop-garden">
       {/* The engraving: one screen tall, pinned behind the sheet as it

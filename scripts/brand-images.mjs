@@ -29,6 +29,18 @@ const jobs = [
   ...[1000, 1536].map((w) => ({
     in: "midnight-garden.png", out: `garden-indigo-${w}.webp`, w, q: 74, tone: toneGarden,
   })),
+  // The CSS-background art in AVIF, about half the bytes of the WebP at the
+  // same width (shop.css picks it with image-set(), WebP for the rest).
+  // The small cuts are for phones, where the garden is only a thin, faded
+  // band above an edge-to-edge sheet (and a faint footer) and the
+  // celestial strip is 40px tall: on a slow phone connection the bigger
+  // files held up the hero art and the covers.
+  { in: "midnight-garden.png", out: "garden-indigo-1536.avif", w: 1536, q: 55, avif: true, tone: toneGarden },
+  { in: "midnight-garden.png", out: "garden-indigo-640.avif", w: 640, q: 40, avif: true, tone: toneGarden },
+  { in: "midnight-garden.png", out: "garden-indigo-640.webp", w: 640, q: 60, tone: toneGarden },
+  { in: "celestial-observatory.png", out: "celestial-1536.avif", w: 1536, q: 55, avif: true },
+  { in: "celestial-observatory.png", out: "celestial-800.avif", w: 800, q: 50, avif: true },
+  { in: "celestial-observatory.png", out: "celestial-800.webp", w: 800, q: 70 },
 ];
 
 // Optional filter: `node scripts/brand-images.mjs garden` runs only the
@@ -45,7 +57,9 @@ for (const j of jobs) {
   if (j.enlarge) img = img.sharpen({ sigma: 0.7 });
   img = j.png
     ? img.png({ compressionLevel: 9, palette: true, quality: 90 })
-    : img.webp({ quality: j.q, alphaQuality: 90, effort: 6 });
+    : j.avif
+      ? img.avif({ quality: j.q, effort: 6 })
+      : img.webp({ quality: j.q, alphaQuality: 90, effort: 6 });
   await img.toFile(out(j.out));
   console.log(j.out, Math.round(statSync(out(j.out)).size / 1024) + " KB");
 }
