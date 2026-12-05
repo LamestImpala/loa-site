@@ -182,21 +182,20 @@ html:has(.shop) {
   cursor: not-allowed;
 }
 .shop .btn-primary {
-  background: var(--color-accent);
+  background-color: var(--color-accent);
   color: var(--color-bg);
+  --fill: var(--color-accent-800);
 }
 .shop .btn-primary:hover {
-  background: var(--color-accent-600);
   color: var(--color-bg);
 }
-.shop .btn-primary:active {
-  background: var(--color-accent-700);
+.shop .btn-primary:active:not(:disabled) {
+  --fill: var(--color-accent-900);
+  background-size: 100% 100%;
 }
 .shop .btn-secondary {
   border-color: var(--color-divider);
-}
-.shop .btn-secondary:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --fill: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 .shop .btn-ghost {
   color: var(--color-accent);
@@ -263,9 +262,6 @@ html:has(.shop) {
   background: var(--color-accent);
   color: var(--color-bg);
 }
-.shop .seg-opt[aria-pressed="false"]:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
-}
 
 /* — cards — */
 .shop .card {
@@ -323,6 +319,94 @@ html:has(.shop) {
   cursor: pointer;
   font-family: var(--font-body);
   font-size: 13.5px;
+  --fill: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+/* The lit chip and Top Shelf keep their own colours: a deeper shade of each. */
+.shop button.tag-accent {
+  --fill: var(--color-accent-300);
+}
+.shop button.tag-top-shelf {
+  --fill: var(--color-accent-2-700);
+}
+
+/* — hover and focus —
+   Every control answers the pointer with more than a colour. Chips, the
+   switches and the letters fill from the left; primary buttons wipe a
+   deeper maroon in and draw a gold rule just inside their edge, the
+   sheet's double rule in small; a control that is already lit draws the
+   rule alone; the section links grow the underline the current one wears.
+   Keyboard focus gets the same. Hover only where there is a real pointer,
+   so a tap on a phone leaves nothing stuck; instant when motion is
+   reduced (see the reduced-motion block). */
+.shop .btn-primary,
+.shop .btn-secondary,
+.shop button.tag,
+.shop .seg-opt,
+.shop .shop-letter {
+  background-image: linear-gradient(var(--fill, transparent), var(--fill, transparent));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  transition:
+    background-size 180ms ease-out,
+    box-shadow 180ms ease-out,
+    border-color 180ms ease-out;
+}
+.shop .seg-opt,
+.shop .shop-letter {
+  --fill: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.shop .btn-primary:focus-visible,
+.shop .btn-secondary:focus-visible,
+.shop button.tag:focus-visible,
+.shop .seg-opt[aria-pressed="false"]:focus-visible,
+.shop .shop-letter[aria-pressed="false"]:focus-visible {
+  background-size: 100% 100%;
+}
+.shop .btn-primary:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--fill),
+    inset 0 0 0 3px var(--color-accent-2-400);
+}
+.shop .seg-opt[aria-pressed="true"]:focus-visible,
+.shop .shop-letter[aria-pressed="true"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--color-accent),
+    inset 0 0 0 3px var(--color-accent-2-300);
+}
+@media (hover: hover) {
+  .shop .btn-primary:hover:not(:disabled),
+  .shop .btn-secondary:hover:not(:disabled),
+  .shop button.tag:hover,
+  .shop .seg-opt[aria-pressed="false"]:hover,
+  .shop .shop-letter[aria-pressed="false"]:hover:not(:disabled) {
+    background-size: 100% 100%;
+  }
+  .shop .btn-primary:hover:not(:disabled) {
+    box-shadow:
+      inset 0 0 0 2px var(--fill),
+      inset 0 0 0 3px var(--color-accent-2-400);
+  }
+  .shop .seg-opt[aria-pressed="true"]:hover,
+  .shop .shop-letter[aria-pressed="true"]:hover {
+    box-shadow:
+      inset 0 0 0 2px var(--color-accent),
+      inset 0 0 0 3px var(--color-accent-2-300);
+  }
+  .shop .shop-letter:hover:not(:disabled) {
+    border-color: var(--color-accent);
+  }
+  .shop .cr-celestial__toggle:hover:not(:disabled) {
+    background: var(--color-neutral-900);
+    box-shadow:
+      inset 0 0 0 2px var(--color-neutral-900),
+      inset 0 0 0 3px var(--color-accent-2);
+  }
+  .shop-nav-links a:hover {
+    color: var(--color-accent-700);
+  }
+  .shop-nav-links a:hover::after {
+    transform: none;
+  }
 }
 
 /* ── Page scaffolding ─────────────────────────────────────────────── */
@@ -392,17 +476,30 @@ html:has(.shop) {
   letter-spacing: 0.06em;
 }
 .shop-nav-links a {
+  position: relative;
   font-weight: 400;
   color: var(--color-neutral-800);
-  padding-bottom: 2px;
-  border-bottom: 2px solid transparent;
+  padding-bottom: 4px;
 }
-.shop-nav-links a:hover {
-  color: var(--color-accent-700);
+/* The underline is drawn, not a border, so a hover can grow it from the
+   middle out (the hover rule is with the others, near the tags). */
+.shop-nav-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 180ms ease-out;
 }
 .shop-nav-links a[aria-current="page"] {
   color: var(--color-accent-700);
-  border-bottom-color: currentColor;
+}
+.shop-nav-links a[aria-current="page"]::after,
+.shop-nav-links a:focus-visible::after {
+  transform: none;
 }
 .shop-footer-bottom a {
   color: inherit;
@@ -692,8 +789,10 @@ html:has(.shop) {
   font-size: 13px;
   letter-spacing: 0.02em;
 }
-.shop .cr-celestial__toggle:hover:not(:disabled) {
-  background: var(--color-neutral-900);
+.shop .cr-celestial__toggle {
+  transition:
+    background-color 180ms ease-out,
+    box-shadow 180ms ease-out;
 }
 .shop .cr-celestial__toggle:focus-visible {
   outline-color: var(--color-ink-text);
@@ -1033,9 +1132,6 @@ html:has(.shop) {
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-}
-.shop-letter:hover:not(:disabled) {
-  border-color: var(--color-accent);
 }
 .shop-letter:disabled {
   color: var(--color-neutral-500);
@@ -3085,6 +3181,16 @@ html:has(.shop) {
   /* The disc still lifts out; it just doesn't turn. */
   .shop .disc-peek-face {
     animation: none;
+  }
+  /* Hovers still answer, all at once. */
+  .shop .btn-primary,
+  .shop .btn-secondary,
+  .shop button.tag,
+  .shop .seg-opt,
+  .shop .shop-letter,
+  .shop .cr-celestial__toggle,
+  .shop-nav-links a::after {
+    transition: none;
   }
 }
 
