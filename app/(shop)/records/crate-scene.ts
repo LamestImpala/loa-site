@@ -464,6 +464,8 @@ function stageFonts(stage: HTMLElement) {
   return {
     heading: css.getPropertyValue("--font-heading").trim() || "Georgia, serif",
     caps: css.getPropertyValue("--font-caps").trim() || "Georgia, serif",
+    // Prices: full-height figures (see the note in the shop layout).
+    figures: css.getPropertyValue("--font-figures").trim() || "Georgia, serif",
   };
 }
 
@@ -472,6 +474,7 @@ export async function loadCrateFonts(stage: HTMLElement) {
   await Promise.all([
     document.fonts.load(`400 40px ${fonts.heading}`),
     document.fonts.load(`400 40px ${fonts.caps}`),
+    document.fonts.load(`400 40px ${fonts.figures}`, "$0123456789"),
   ]).catch(() => {});
 }
 
@@ -1170,7 +1173,14 @@ export function createCrateScene(
         g.fillText(lines[0] ?? "", w / 2, 142);
         return;
       }
-      g.font = `400 112px ${fonts.heading}`;
+      // A four-figure price is shrunk to stay inside the sticker's border.
+      let size = 104;
+      g.font = `400 ${size}px ${fonts.figures}`;
+      const wide = g.measureText(lines[0]).width;
+      if (wide > w - 48) {
+        size = Math.floor((size * (w - 48)) / wide);
+        g.font = `400 ${size}px ${fonts.figures}`;
+      }
       g.fillText(lines[0], w / 2, 122);
       g.font = `400 50px ${fonts.caps}`;
       spaced(g, 3);

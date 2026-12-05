@@ -75,6 +75,8 @@
   --font-heading: var(--font-fell), Georgia, serif;
   --font-caps: var(--font-fell-sc), Georgia, serif;
   --font-body: var(--font-alice), Georgia, serif;
+  /* Dollar amounts: full-height figures (see the note in layout.tsx). */
+  --font-figures: var(--font-caslon), var(--font-fell), Georgia, serif;
 
   --space-1: 4.4px;
   --space-2: 8.8px;
@@ -933,6 +935,12 @@ html:has(.shop) {
 .shop-drop-chip .name {
   font-weight: 600;
 }
+/* The chip's price, in the figures face rather than the tag's small caps. */
+.shop .shop-drop-chip .tag {
+  font-family: var(--font-figures);
+  font-size: 16px;
+  letter-spacing: 0;
+}
 
 /* — controls — */
 .shop-controls {
@@ -1279,11 +1287,12 @@ html:has(.shop) {
 }
 .record-prev-price {
   text-decoration: line-through;
-  color: var(--color-neutral-600);
-  font-size: 15px;
+  color: var(--color-neutral-700);
+  font-family: var(--font-figures);
+  font-size: 16px;
 }
 .record-price {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 28px;
   line-height: 1;
 }
@@ -1500,8 +1509,9 @@ html:has(.shop) {
 }
 .record-compact-price {
   margin-top: auto;
-  font-family: var(--font-heading);
-  font-size: 15px;
+  font-family: var(--font-figures);
+  font-size: 19px;
+  line-height: 1.25;
 }
 .record-compact.is-sold .record-compact-cover {
   filter: grayscale(1) opacity(0.7);
@@ -1532,7 +1542,7 @@ html:has(.shop) {
 .record-compact-grade {
   margin-left: 6px;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--color-neutral-700);
 }
 
@@ -2040,10 +2050,14 @@ html:has(.shop) {
   font-size: 13px;
   color: var(--color-neutral-700);
 }
+.rp-related-meta {
+  align-items: baseline;
+}
 .rp-related-meta span:first-child {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   color: var(--color-text);
-  font-size: 15px;
+  font-size: 18px;
+  line-height: 1.25;
 }
 @media (max-width: 760px) {
   .rp-top {
@@ -2169,6 +2183,9 @@ html:has(.shop) {
   padding: 0;
   max-height: 40vh;
   overflow-y: auto;
+  /* The remove button's touch target reaches 8px past the row; without
+     this the list grew a sideways scrollbar under the last item. */
+  overflow-x: hidden;
   display: grid;
   gap: var(--space-2);
 }
@@ -2185,6 +2202,8 @@ html:has(.shop) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  font-family: var(--font-figures);
+  font-size: 17px;
 }
 .shop .shop-dialog-item-remove {
   position: relative;
@@ -2220,7 +2239,7 @@ html:has(.shop) {
   gap: var(--space-3);
 }
 .shop-dialog-total strong {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 22px;
   font-weight: 400;
 }
@@ -2451,7 +2470,9 @@ html:has(.shop) {
   font-size: 15px;
 }
 .shop-bundle-summary strong {
-  font-weight: 700;
+  font-family: var(--font-figures);
+  font-size: 19px;
+  font-weight: 400;
 }
 .shop-bundle-shipnote {
   font-size: 13px;
@@ -2781,10 +2802,10 @@ html:has(.shop) {
     font-size: 14px;
   }
   .record-compact-price {
-    font-size: 16px;
+    font-size: 21px;
   }
   .record-compact-grade {
-    font-size: 12.5px;
+    font-size: 13px;
   }
   .shop-hero-kicker {
     font-size: 12.5px;
@@ -3538,7 +3559,7 @@ html:has(.shop) {
   animation: curiofade 0.35s ease both;
 }
 .shop .crate-sticker b {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 22px;
   font-weight: 400;
 }

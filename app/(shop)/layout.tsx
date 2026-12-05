@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Alice, IM_Fell_English, IM_Fell_English_SC } from "next/font/google";
+import {
+  Alice,
+  IM_Fell_English,
+  IM_Fell_English_SC,
+  Libre_Caslon_Text,
+} from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { GRADES, isReduced } from "@/lib/record-info";
@@ -32,6 +37,16 @@ const alice = Alice({
   weight: "400",
   subsets: ["latin"],
   variable: "--font-alice",
+});
+
+// Prices only. IM Fell and Alice both draw old-style figures, where 1 is a
+// small-cap I and 0 a lowercase o, so "$15" read as "$I5" on a phone and
+// the digits stood half the height of the type. Caslon cut his types after
+// the Fell ones and his figures stand full height.
+const caslon = Libre_Caslon_Text({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-caslon",
 });
 
 const SHARE_CARD = {
@@ -95,7 +110,7 @@ export default async function ShopLayout({
   const hasDrops = forSale.some((r) => isReduced(r));
   return (
     <div
-      className={`shop ${fell.variable} ${fellSC.variable} ${alice.variable}`}
+      className={`shop ${fell.variable} ${fellSC.variable} ${alice.variable} ${caslon.variable}`}
     >
       <a className="shop-skip-link" href="#records">
         Skip to the listings
