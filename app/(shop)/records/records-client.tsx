@@ -1083,8 +1083,10 @@ export default function RecordsClient({
         {/* Top Shelf prices are above market on purpose; say why before the
             first one, in words, not only in the chip's hover title. */}
         {collection === TOP_SHELF_LABEL ? (
-          <div className="card shop-top-shelf-note" role="note">
-            <span className="tag tag-top-shelf">{TOP_SHELF_LABEL}</span>
+          <div className="shop-top-shelf-note" role="note">
+            <div className="shop-top-shelf-note-head">
+              <span className="tag tag-top-shelf">{TOP_SHELF_LABEL}</span>
+            </div>
             <p>{TOP_SHELF_NOTE}</p>
           </div>
         ) : null}
