@@ -18,6 +18,7 @@ import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
 import { BundleToggle, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
 import Crate3D from "./crate-3d";
+import { withFigures } from "./figures";
 import type { CrateItem } from "./crate-scene";
 
 // How many sleeves stand behind the front one, and how many flipped ones
@@ -374,7 +375,7 @@ export default function Crate({
         </div>
         <h3 className="crate-title">
           <Link href={recordPath(current)}>
-            {current.artist} — {current.title}
+            {withFigures(`${current.artist} — ${current.title}`)}
           </Link>
         </h3>
         <div className="record-meta">

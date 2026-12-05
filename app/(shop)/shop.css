@@ -1296,6 +1296,14 @@ html:has(.shop) {
   font-size: 28px;
   line-height: 1;
 }
+/* Digits inside a name set in IM Fell (figures.tsx): the figures face, so
+   "30" does not read as "3o". */
+.shop .fig {
+  font-family: var(--font-figures);
+  /* Caslon's figures stand taller than Fell's capitals at one size; this
+     brings them level. */
+  font-size: 0.88em;
+}
 .record-price-row a {
   margin-left: auto;
   font-size: 13.5px;
