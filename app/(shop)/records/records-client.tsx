@@ -73,8 +73,10 @@ function compactFacts(
   held: boolean,
   reduced: boolean,
   disc: DiscStyle | undefined,
+  discs: string | undefined,
 ) {
   const facts: string[] = [];
+  if (discs) facts.push(discs);
   if (r.sold) facts.push("sold");
   else if (held) facts.push("on hold");
   else if (reduced) facts.push(`price cut ${dropPct(r)}%`);
@@ -87,12 +89,15 @@ function compactFacts(
 export default function RecordsClient({
   records,
   discStyles,
+  discCounts,
   bundlePool,
   redditPostUrl,
 }: {
   records: DbRecord[];
   // Disc colour by record id, for the crate view.
   discStyles?: Record<number, DiscStyle>;
+  // How many discs by record id ("2×LP"), tagged on the covers.
+  discCounts?: Record<number, string>;
   // Everything listed, of every kind: the bundle lives in localStorage
   // across pages, so a poster added on /posters must still count here.
   bundlePool?: DbRecord[];
@@ -563,6 +568,8 @@ export default function RecordsClient({
     const inBundle = bundle.has(r.id) && !r.sold && !held;
     // A coloured pressing peeks out of its sleeve; a sold one stays put.
     const disc = r.sold ? undefined : discStyles?.[r.id];
+    // "LP", "2×LP", "2×LP + 7″": how many discs are in the sleeve.
+    const discs = r.sold ? undefined : discCounts?.[r.id];
     if (effectiveView === "compact") {
       // The card is a link to the record page, with the bundle button as its
       // sibling (a button can't sit inside a link) laid over the cover's
@@ -608,6 +615,10 @@ export default function RecordsClient({
                 {initials(r.artist)}
               </span>
             )}
+            {/* Status top-left, disc count top-right, in one row that wraps:
+                a wide pair ("TOP SHELF" + "2×LP + 7″") puts the count on a
+                second line instead of on top of the badge. */}
+            <span className="record-cover-tags">
             {r.sold ? (
               <span
                 className="tag record-mini-badge"
@@ -632,6 +643,12 @@ export default function RecordsClient({
                 TOP SHELF
               </span>
             ) : null}
+            {discs ? (
+              <span className="tag record-disc-count" aria-hidden="true">
+                {discs}
+              </span>
+            ) : null}
+            </span>
             {/* The cover shown is this very copy, not Discogs' stock image. */}
             {r.photo_urls?.length && !r.sold ? (
               <span className="tag record-photo-badge" aria-hidden="true">
@@ -665,7 +682,7 @@ export default function RecordsClient({
             </span>
           </span>
           <span className="visually-hidden">
-            {compactFacts(r, held, reduced, disc)}
+            {compactFacts(r, held, reduced, disc, discs)}
           </span>
         </Link>
         {r.sold || held ? null : (
@@ -736,6 +753,12 @@ export default function RecordsClient({
           ) : null}
           {isNew(r) && !r.sold ? (
             <span className="tag tag-accent record-badge-tr">New arrival</span>
+          ) : null}
+          {discs ? (
+            <span className="tag record-disc-count record-badge-bl">
+              <span className="visually-hidden">Discs: </span>
+              {discs}
+            </span>
           ) : null}
         </div>
 
@@ -1203,6 +1226,7 @@ export default function RecordsClient({
           <Crate
             records={visible}
             discStyles={discStyles}
+            discCounts={discCounts}
             showTabs={activeSort === "artist"}
             paused={buySheet !== null || lightbox !== null}
             inBundle={bundle.has}

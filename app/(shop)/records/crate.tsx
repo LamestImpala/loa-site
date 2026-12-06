@@ -94,6 +94,7 @@ export function rabbitHole(
 export default function Crate({
   records,
   discStyles,
+  discCounts,
   showTabs,
   paused,
   inBundle,
@@ -104,6 +105,8 @@ export default function Crate({
   records: DbRecord[];
   // Disc colour by record id, where Discogs describes one (lib/disc-style.ts).
   discStyles?: Record<number, DiscStyle>;
+  // How many discs by record id ("2×LP"; lib/disc-count.ts).
+  discCounts?: Record<number, string>;
   // Letter divider tabs only make sense when the crate is filed A–Z.
   showTabs: boolean;
   // A dialog is open: arrow keys belong to it.
@@ -387,6 +390,9 @@ export default function Crate({
         <div className="record-tags">
           <span className="tag tag-outline">Media: {current.media}</span>
           <span className="tag tag-outline">Sleeve: {current.sleeve}</span>
+          {discCounts?.[current.id] ? (
+            <span className="tag tag-outline">{discCounts[current.id]}</span>
+          ) : null}
           {disc ? <span className="tag tag-outline">Disc: {disc.label}</span> : null}
           {current.photo_urls?.length ? (
             <span className="tag tag-neutral">Actual copy pictured</span>

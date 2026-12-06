@@ -26,6 +26,7 @@ import {
   kindOf,
   posterYear,
 } from "@/lib/items";
+import { discCount } from "@/lib/disc-count";
 import { discColourLines, discFill, type DiscColor } from "@/lib/disc-style";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
 import {
@@ -325,6 +326,16 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
 
   // Record-only bits.
   const spec = splitPressing(r.pressing);
+  // "2×LP" ahead of Discogs' words for the pressing ("Reissue, Repress").
+  const discs = discCount(r.disc_formats, r.tracklist)?.label ?? null;
+  // Some pressings already spell the size out ('12", EP'); the count says it.
+  const otherFormats = discs
+    ? (spec.formats ?? "")
+        .split(", ")
+        .filter((w) => !/^(LP|Album|EP|Single|\d+×?LP|\d+"|\d+″)$/i.test(w.trim()))
+        .join(", ")
+    : spec.formats;
+  const formatLine = [discs, otherFormats].filter(Boolean).join(" · ") || null;
   const discColours = discColourLines(r.disc_formats, (await getDiscColors())[r.id]);
   const topShelf = !r.sold && (await getTopShelfIds()).includes(r.id);
   const media = gradeInfo(r.media);
@@ -483,7 +494,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                   <dl className="rp-specs">
                     <Row label="Released" value={spec.year} />
                     <Row label="Label · Cat #" value={spec.label} />
-                    <Row label="Format" value={spec.formats} />
+                    <Row label="Format" value={formatLine} />
                     {discColours.length ? (
                       <div>
                         <dt>Vinyl color</dt>
