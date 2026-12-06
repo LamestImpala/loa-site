@@ -64,6 +64,25 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 const AVAIL_OPTIONS: AvailOption[] = ["all", "open", "sold"];
 
+// What a covers-view card shows as badges over the cover, said after its
+// visible text for screen readers (the badges themselves are aria-hidden).
+// A sold record's name never carries a price.
+function compactFacts(
+  r: DbRecord,
+  held: boolean,
+  reduced: boolean,
+  disc: DiscStyle | undefined,
+) {
+  const facts: string[] = [];
+  if (r.sold) facts.push("sold");
+  else if (held) facts.push("on hold");
+  else if (reduced) facts.push(`price cut ${dropPct(r)}%`);
+  else if (r.top_shelf) facts.push(TOP_SHELF_LABEL);
+  if (disc && disc.mode !== "picture") facts.push(`${disc.label} vinyl`);
+  if (r.photo_urls?.length && !r.sold) facts.push("actual copy pictured");
+  return facts.length ? `, ${facts.join(", ")}` : "";
+}
+
 export default function RecordsClient({
   records,
   discStyles,
@@ -534,13 +553,11 @@ export default function RecordsClient({
             inBundle ? "is-selected" : ""
           } ${highlightId === r.id ? "is-highlighted" : ""}`}
         >
-        <Link
-          href={href}
-          className="record-compact-link"
-          aria-label={`${r.artist} — ${r.title}, ${
-            r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`
-          }${disc && disc.mode !== "picture" ? `, ${disc.label} vinyl` : ""}`}
-        >
+        {/* No aria-label: the link's name is its visible text (artist,
+            title, price, grade), so voice control users can say what they
+            see. The cover badges are hidden from assistive tech; their facts
+            follow the visible text in a hidden span instead. */}
+        <Link href={href} className="record-compact-link">
           <span className="record-compact-cover-wrap">
             <DiscPeek id={r.id} style={disc} />
             <span
@@ -559,13 +576,14 @@ export default function RecordsClient({
                 sizes="(min-width: 640px) 160px, 40vw"
               />
             ) : (
-              <span className="initials" style={{ color: tint.text }}>
+              <span className="initials" style={{ color: tint.text }} aria-hidden="true">
                 {initials(r.artist)}
               </span>
             )}
             {r.sold ? (
               <span
                 className="tag record-mini-badge"
+                aria-hidden="true"
                 style={{
                   background: "var(--color-neutral-800)",
                   color: "var(--color-neutral-100)",
@@ -574,19 +592,21 @@ export default function RecordsClient({
                 SOLD
               </span>
             ) : held ? (
-              <span className="tag tag-accent record-mini-badge">HOLD</span>
+              <span className="tag tag-accent record-mini-badge" aria-hidden="true">
+                HOLD
+              </span>
             ) : reduced ? (
-              <span className="tag tag-accent-2 record-mini-badge">
+              <span className="tag tag-accent-2 record-mini-badge" aria-hidden="true">
                 ↓ {dropPct(r)}%
               </span>
             ) : r.top_shelf ? (
-              <span className="tag tag-top-shelf record-mini-badge">
+              <span className="tag tag-top-shelf record-mini-badge" aria-hidden="true">
                 TOP SHELF
               </span>
             ) : null}
             {/* The cover shown is this very copy, not Discogs' stock image. */}
             {r.photo_urls?.length && !r.sold ? (
-              <span className="tag record-photo-badge">
+              <span className="tag record-photo-badge" aria-hidden="true">
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
                   <path
                     fill="currentColor"
@@ -595,7 +615,6 @@ export default function RecordsClient({
                   />
                 </svg>
                 Actual copy
-                <span className="visually-hidden"> pictured</span>
               </span>
             ) : null}
           </span>
@@ -604,13 +623,21 @@ export default function RecordsClient({
               by the same artist both read "Fleetwood Ma…" on a phone. */}
           <span className="record-compact-names">
             <span className="record-compact-artist">{r.artist}</span>
+            <span className="visually-hidden">, </span>
             <span className="record-compact-album">{r.title}</span>
           </span>
+          {/* Hidden commas and "graded" so a screen reader says "Artist,
+              Title, $25, graded VG+/VG+" rather than "$25VG+/VG+". */}
           <span className="record-compact-price">
+            <span className="visually-hidden">, </span>
             {r.sold ? null : `$${r.price}`}
+            <span className="visually-hidden">{r.sold ? "graded " : ", graded "}</span>
             <span className="record-compact-grade">
               {r.media}/{r.sleeve}
             </span>
+          </span>
+          <span className="visually-hidden">
+            {compactFacts(r, held, reduced, disc)}
           </span>
         </Link>
         {r.sold || held ? null : (
