@@ -20,8 +20,10 @@ import {
   itemSpecShort,
   itemSubtitle,
   posterYear,
+  itemName,
 } from "@/lib/items";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
+import { StackedName } from "./stacked-name";
 import {
   BundleBar,
   BundleToggle,
@@ -121,7 +123,7 @@ const CONFIG: Record<Exclude<ItemKind, "record">, KindConfig> = {
       { param: "cond", label: "Condition", valueOf: (r) => r.condition?.trim() || null },
     ],
     sorts: [
-      { value: "brand", label: "Sort: Brand A–Z", compare: byName },
+      { value: "brand", label: "Sort: Brand A to Z", compare: byName },
       { value: "price-asc", label: "Price: low → high", compare: byPriceAsc },
       { value: "price-desc", label: "Price: high → low", compare: byPriceDesc },
       { value: "newest", label: "Newest arrivals", compare: byNewest },
@@ -353,17 +355,17 @@ export default function ItemsClient({
         <div className="record-price-row">
           {r.sold ? null : <span className="record-price">${r.price}</span>}
           <Link href={itemPath(r)}>
-            Details<span className="visually-hidden"> for {r.artist} — {r.title}</span> →
+            Details<span className="visually-hidden"> for {itemName(r.artist, r.title)}</span> →
           </Link>
         </div>
 
         {r.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
           <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in case it falls
+            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in case it falls
             through.
           </p>
         ) : (
@@ -401,7 +403,7 @@ export default function ItemsClient({
           className={`card elev-sm record-compact ${r.sold ? "is-sold" : ""} ${
             inBundle ? "is-selected" : ""
           } ${highlightId === r.id ? "is-highlighted" : ""}`}
-          aria-label={`${r.artist} — ${r.title}, ${r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`}`}
+          aria-label={`${itemName(r.artist, r.title)}, ${r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`}`}
         >
           <span className="record-compact-cover" style={cover ? undefined : { background: tint.bg }}>
             {cover ? (
@@ -425,7 +427,7 @@ export default function ItemsClient({
             ) : null}
           </span>
           <span className="record-compact-title">
-            {r.artist} — {r.title}
+            <StackedName artist={r.artist} title={r.title} />
           </span>
           <span className="record-compact-price">
             {r.sold ? null : `$${r.price}`}
@@ -487,7 +489,7 @@ export default function ItemsClient({
                 key={url}
                 type="button"
                 onClick={() => openLightbox(r, i + 1)}
-                aria-label={`View photo ${i + 2} of ${r.artist} — ${r.title}`}
+                aria-label={`View photo ${i + 2} of ${itemName(r.artist, r.title)}`}
               >
                 <Image src={url} alt="" width={150} height={150} sizes="(min-width: 640px) 90px, 25vw" />
               </button>
@@ -498,7 +500,7 @@ export default function ItemsClient({
         <div>
           <div className="record-title">
             <Link href={href} transitionTypes={COVER_LIFT}>
-              {r.artist} — {r.title}
+              <StackedName artist={r.artist} title={r.title} />
             </Link>
           </div>
           <div className="record-meta">{itemSubtitle(r)}</div>

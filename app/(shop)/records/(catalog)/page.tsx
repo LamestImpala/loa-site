@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { GardenWall, ShopHero } from "../shop-hero";
-import { BuyingStrip, BuyingTerms, HowBuyingWorksLink } from "../buying-terms";
+import { BuyingStrip, BuyingTerms } from "../buying-terms";
 import { SELLER_INFO } from "@/lib/records";
 import { isReduced, trackRecordLine } from "@/lib/record-info";
 import Link from "next/link";
@@ -18,7 +18,7 @@ import RecordsClient from "../records-client";
 import ReviewQuoteItem from "../review-quote";
 
 export const metadata: Metadata = {
-  title: "Records for Sale — Curiouser Records",
+  title: "Records for Sale | Curiouser Records",
   description:
     "Vinyl records for sale from my personal collection. Graded to the Goldmine standard, shipped in proper LP mailers.",
   alternates: { canonical: "/" },
@@ -112,21 +112,29 @@ export default async function RecordsPage() {
         <h1>
           <em>Curiouser and curiouser</em> finds for your turntable.
         </h1>
-        {/* The seller's own words, from "About the seller" in the footer. */}
+        {/* The seller's own words, from "About the seller" in the footer.
+            Phones keep the first sentence only (shop.css). */}
         <p className="shop-hero-story">
           I&rsquo;m a late-onset audiophile thinning out a collection that got
-          away from me. Every record is play-graded under good light, and if
-          I&rsquo;m unsure between two grades, I use the lower one.
+          away from me.{" "}
+          <span className="shop-hero-story-more">
+            Every record is play-graded under good light, and if I&rsquo;m
+            unsure between two grades, I use the lower one.
+          </span>
         </p>
         <div className="shop-hero-actions">
           <a className="btn btn-primary shop-hero-cta" href="#records">
             Browse the records ↓
           </a>
         </div>
-        <div className="shop-hero-meta">
-          {reviews ? <RatingLine summary={reviews} /> : null}
-          <HowBuyingWorksLink />
-        </div>
+        {/* No "How buying works" link here, unlike Posters and Equipment:
+            the buying strip right under the hero ends in "Full terms ↓",
+            the same jump, and the line it freed brings the covers up. */}
+        {reviews ? (
+          <div className="shop-hero-meta">
+            <RatingLine summary={reviews} />
+          </div>
+        ) : null}
       </ShopHero>
 
       <GardenWall>

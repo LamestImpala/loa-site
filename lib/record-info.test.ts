@@ -116,6 +116,24 @@ test("related groups: same artist first, no repeats, sold and held excluded", ()
   );
 });
 
+test("related groups: two pressings of one album both show, once each", () => {
+  const current = rec({ id: 1, artist: "Beck", title: "Sea Change", collection: "VMP" });
+  const all = [
+    current,
+    rec({ id: 2, artist: "Ween", title: "The Mollusk", pressing: "2021 · Sony", collection: "VMP" }),
+    rec({ id: 3, artist: "Ween", title: "The Mollusk", pressing: "2010 · Elektra" }),
+    rec({ id: 4, artist: "Other", title: "Else" }),
+  ];
+  const groups = relatedGroups(current, all, 4, Date.parse("2026-10-25"));
+  assert.deepEqual(
+    groups.map((g) => [g.title, g.records.map((r) => r.id)]),
+    [
+      ["More from the VMP shelf", [2]],
+      ["More Rock around $20", [3, 4]],
+    ]
+  );
+});
+
 test("track record line: hidden below the minimum, month and year in Phoenix time", () => {
   assert.equal(trackRecordLine(null), null);
   assert.equal(trackRecordLine({ soldCount: 3, firstSale: null }), null);

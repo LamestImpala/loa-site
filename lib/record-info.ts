@@ -180,7 +180,7 @@ export const GRADES: { code: string; name: string; meaning: string }[] = [
   { code: "VG-", name: "Very Good Minus", meaning: "Heavier wear; surface noise is noticeable but the music is still on top." },
   { code: "G+", name: "Good Plus", meaning: "Obvious wear and noise throughout, but no skips. A stand-in copy." },
   { code: "G", name: "Good", meaning: "Heavy wear and constant noise; still plays without skipping." },
-  { code: "F", name: "Fair", meaning: "May skip or repeat — for the cover or completists only." },
+  { code: "F", name: "Fair", meaning: "May skip or repeat. For the cover or completists only." },
   { code: "P", name: "Poor", meaning: "Cracked, warped or unplayable. Wall art." },
 ];
 
@@ -199,6 +199,8 @@ export function relatedGroups<R extends DbRecord>(
   const pool = all.filter(
     (r) => r.id !== current.id && !r.sold && !isOnHold(r, now)
   );
+  // Each listing shows once across the groups. Two pressings of the same
+  // album both show; the cards tell them apart by year (item-page.tsx).
   const used = new Set<number>();
   const take = (list: R[]) => {
     const picked = list.filter((r) => !used.has(r.id)).slice(0, perGroup);
@@ -286,7 +288,7 @@ export function meetsGrade(media: string, floor: string) {
 
 export const PRICE_BANDS = [
   { key: "under20", label: "Under $20", min: 0, max: 20 },
-  { key: "20to40", label: "$20–$40", min: 20, max: 40 },
+  { key: "20to40", label: "$20 to $40", min: 20, max: 40 },
   { key: "40up", label: "$40 and up", min: 40, max: Infinity },
 ] as const;
 

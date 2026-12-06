@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ratingLine, stars } from "@/lib/review";
 import { getPublishedReviews, getReviewSummary } from "../data";
 import ReviewMasonry from "../review-masonry";
+import { reviewCardRows } from "@/lib/review-rows";
 import ReviewQuoteItem from "../review-quote";
 import { CelestialBand, GardenWall } from "../shop-hero";
 
@@ -11,7 +12,7 @@ import { CelestialBand, GardenWall } from "../shop-hero";
 // (each has an id, /reviews#review-<id>, to link straight to it).
 
 export const metadata: Metadata = {
-  title: "Reviews — Curiouser Records",
+  title: "Reviews | Curiouser Records",
   description:
     "What buyers say about Curiouser Records: every review, in their own words.",
   alternates: { canonical: "/reviews" },
@@ -49,7 +50,12 @@ export default async function ReviewsPage() {
           {reviews.length > 0 ? (
             <ReviewMasonry className="shop-reviews-list shop-reviews-all">
               {reviews.map((q) => (
-                <ReviewQuoteItem key={q.id} quote={q} anchored />
+                <ReviewQuoteItem
+                  key={q.id}
+                  quote={q}
+                  anchored
+                  rows={reviewCardRows(q.body, q.ownerReply)}
+                />
               ))}
             </ReviewMasonry>
           ) : (

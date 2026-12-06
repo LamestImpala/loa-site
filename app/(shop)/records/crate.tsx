@@ -14,11 +14,12 @@ import {
   pressingDecade,
   recordPath,
 } from "@/lib/record-info";
+import { itemName } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
 import { BundleToggle, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
 import Crate3D from "./crate-3d";
-import { withFigures } from "./figures";
+import { StackedName } from "./stacked-name";
 import type { CrateItem } from "./crate-scene";
 
 // How many sleeves stand behind the front one, and how many flipped ones
@@ -207,7 +208,7 @@ export default function Crate({
   return (
     <section
       className={`crate ${use3d ? "crate-in-3d" : ""}`}
-      aria-label="Crate — flip through the records"
+      aria-label="Crate: flip through the records"
     >
       <div className="crate-bin" ref={stageRef}>
         {use3d ? (
@@ -333,7 +334,7 @@ export default function Crate({
             value={index}
             onChange={(e) => go(Number(e.target.value))}
             aria-label="Position in the crate"
-            aria-valuetext={`${index + 1} of ${records.length}: ${current.artist} — ${current.title}`}
+            aria-valuetext={`${index + 1} of ${records.length}: ${itemName(current.artist, current.title)}`}
             disabled={last === 0}
           />
           <button
@@ -375,7 +376,7 @@ export default function Crate({
         </div>
         <h3 className="crate-title">
           <Link href={recordPath(current)}>
-            {withFigures(`${current.artist} — ${current.title}`)}
+            <StackedName artist={current.artist} title={current.title} figures />
           </Link>
         </h3>
         <div className="record-meta">
@@ -409,7 +410,7 @@ export default function Crate({
             Details
             <span className="visually-hidden">
               {" "}
-              for {current.artist} — {current.title}
+              for {itemName(current.artist, current.title)}
             </span>{" "}
             →
           </Link>
@@ -417,11 +418,11 @@ export default function Crate({
 
         {current.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
           <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in case
+            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in case
             it falls through.
           </p>
         ) : SELLER_INFO.redditUsername ? (
@@ -449,7 +450,7 @@ export default function Crate({
       </div>
 
       <span className="visually-hidden" aria-live="polite">
-        {current.artist} — {current.title}
+        {itemName(current.artist, current.title)}
         {current.sold ? ", sold" : `, $${current.price}`}, {index + 1} of{" "}
         {records.length}
       </span>

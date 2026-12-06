@@ -81,7 +81,7 @@ test("per-visitor limit: the sixth request in an hour is refused, either channel
     assert.deepEqual(r, {
       ok: false,
       status: 429,
-      error: "Too many requests right now — please try again in a bit.",
+      error: "Too many requests right now. Please try again in a bit.",
     });
   }
   assert.equal(db.tables.order_requests.length, PER_VISITOR_HOUR, "nothing saved past the limit");
@@ -126,7 +126,7 @@ test("per-email limit: yesterday's requests don't count", async () => {
 
 test("save: the trigger's refusals keep their answers", async () => {
   const cases: [string, number, string][] = [
-    ["rate limited", 429, "Too many requests right now — please try again in a bit."],
+    ["rate limited", 429, "Too many requests right now. Please try again in a bit."],
     ["no valid records", 409, "Those records are no longer available."],
     ["email required", 400, "Enter a valid email address"],
     ["duplicate key value violates unique constraint", 502, "Couldn't save the request"],
