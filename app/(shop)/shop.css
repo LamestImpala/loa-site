@@ -1047,6 +1047,21 @@ html:has(.shop) {
 .shop-drop-chip .name {
   font-weight: 600;
 }
+/* Cards write a name as artist over title (stacked-name.tsx) instead of
+   joining the two with a dash; the title sits a shade lighter, as in the
+   covers grid. */
+.name-stack-artist,
+.name-stack-title {
+  display: block;
+}
+.name-stack-title {
+  color: var(--color-neutral-700);
+}
+.record-compact-title .name-stack-artist,
+.record-compact-title .name-stack-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* The chip's price, in the figures face rather than the tag's small caps. */
 .shop .shop-drop-chip .tag {
   font-family: var(--font-figures);
@@ -3454,6 +3469,20 @@ html:has(.shop) {
 }
 .shop-reviews-all.is-masonry .shop-quote {
   margin-bottom: var(--space-4);
+}
+/* From 1320px the sheet stops growing, so the server works out each card's
+   rows (lib/review-rows.ts, passed as --est-rows) and the masonry is in
+   place on first paint. The measure then only confirms it, so nothing on
+   the page moves while it loads. */
+@media (min-width: 1320px) {
+  .shop-reviews-list.shop-reviews-all {
+    grid-auto-rows: 4px;
+    row-gap: 0;
+  }
+  .shop-reviews-all .shop-quote {
+    grid-row-end: span var(--est-rows, 1);
+    margin-bottom: var(--space-4);
+  }
 }
 .shop-reviews-end {
   display: flex;

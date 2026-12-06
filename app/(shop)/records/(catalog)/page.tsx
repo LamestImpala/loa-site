@@ -18,7 +18,7 @@ import RecordsClient from "../records-client";
 import ReviewQuoteItem from "../review-quote";
 
 export const metadata: Metadata = {
-  title: "Records for Sale — Curiouser Records",
+  title: "Records for Sale | Curiouser Records",
   description:
     "Vinyl records for sale from my personal collection. Graded to the Goldmine standard, shipped in proper LP mailers.",
   alternates: { canonical: "/" },

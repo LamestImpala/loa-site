@@ -40,7 +40,7 @@ export default function ReviewForm({ token, defaultName }: { token: string; defa
       const data = (await res.json().catch(() => null)) as { error?: string } | null;
       setStatus({ kind: "error", message: data?.error || "Couldn't save the review" });
     } catch {
-      setStatus({ kind: "error", message: "Couldn't reach the shop — check your connection" });
+      setStatus({ kind: "error", message: "Couldn't reach the shop. Check your connection" });
     }
   }
 
@@ -134,7 +134,7 @@ export default function ReviewForm({ token, defaultName }: { token: string; defa
       </button>
       <p className="shop-dialog-hint">
         I read every review before it goes on the shop. Only the name above is
-        shown — never your email or address.
+        shown, never your email or address.
       </p>
     </form>
   );
