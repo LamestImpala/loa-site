@@ -14,6 +14,7 @@ import "./celestial-motion.css";
 import "./shop.css";
 import VisitTracker from "./visit-tracker";
 import ShopNavLinks from "./shop-nav-links";
+import SkipLink from "./skip-link";
 import { ShippingPauseBanner, ShippingPauseProvider } from "./shipping-pause";
 import { getListedItems, getShippingPause } from "./records/data";
 
@@ -125,9 +126,7 @@ export default async function ShopLayout({
     <div
       className={`shop ${fell.variable} ${fellItalic.variable} ${fellSC.variable} ${alice.variable} ${caslon.variable}`}
     >
-      <a className="shop-skip-link" href="#records">
-        Skip to the listings
-      </a>
+      <SkipLink />
       <nav className="shop-nav">
         <Link
           className="shop-nav-home"
@@ -158,7 +157,7 @@ export default async function ShopLayout({
       <div className="shop-rule" aria-hidden />
       <ShippingPauseBanner pause={pause} />
 
-      <main>
+      <main id="main">
         <ShippingPauseProvider pause={pause}>{children}</ShippingPauseProvider>
       </main>
       <VisitTracker />

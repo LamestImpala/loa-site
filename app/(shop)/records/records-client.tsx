@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -94,6 +95,21 @@ export default function RecordsClient({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [stuck, setStuck] = useState(false);
+  // Height of the condensed bar, so a pinned letter heading sits just under
+  // it rather than a pixel or two beneath its edge (the bar grows with text
+  // size and on phones).
+  const [barH, setBarH] = useState(56);
+  const barObserver = useRef<ResizeObserver | null>(null);
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    barObserver.current?.disconnect();
+    barObserver.current = null;
+    if (!el) return;
+    const ro = new ResizeObserver(() =>
+      setBarH(Math.floor(el.getBoundingClientRect().height))
+    );
+    ro.observe(el);
+    barObserver.current = ro;
+  }, []);
   const [liveMessage, setLiveMessage] = useState("");
 
   const controlsRef = useRef<HTMLElement | null>(null);
@@ -420,11 +436,11 @@ export default function RecordsClient({
           );
         }
       },
-      { threshold: 1, rootMargin: `-${(stuck ? 56 : 0) + 1}px 0px 0px 0px` }
+      { threshold: 1, rootMargin: `-${(stuck ? barH : 0) + 1}px 0px 0px 0px` }
     );
     seps.forEach((s) => io.observe(s));
     return () => io.disconnect();
-  }, [stuck, activeSort, effectiveView, visible]);
+  }, [stuck, barH, activeSort, effectiveView, visible]);
 
   function openLightbox(r: DbRecord, index: number) {
     track(r.id, "photo_open");
@@ -537,7 +553,10 @@ export default function RecordsClient({
                 alt=""
                 width={300}
                 height={300}
-                sizes="(min-width: 640px) 160px, 33vw"
+                // Phones show two covers a row, each about 40% of the
+                // screen. 33vw under-asked, so a 3x phone jumped to the
+                // 640w file; 40vw lands on the 480w one (next.config.ts).
+                sizes="(min-width: 640px) 160px, 40vw"
               />
             ) : (
               <span className="initials" style={{ color: tint.text }}>
@@ -771,6 +790,7 @@ export default function RecordsClient({
                         alt=""
                         width={68}
                         height={68}
+                        sizes="34px"
                       />
                     ) : (
                       initials(r.artist)
@@ -810,7 +830,7 @@ export default function RecordsClient({
                     style={cover ? undefined : { background: tint.bg }}
                   >
                     {cover ? (
-                      <Image src={cover} alt="" width={68} height={68} />
+                      <Image src={cover} alt="" width={68} height={68} sizes="34px" />
                     ) : (
                       initials(r.artist)
                     )}
@@ -1042,7 +1062,7 @@ export default function RecordsClient({
       </section>
 
       {stuck ? (
-        <div className="shop-sticky-bar">
+        <div className="shop-sticky-bar" ref={barRef}>
           <div className="shop-shell shop-sticky-inner">
             <input
               type="search"
@@ -1107,6 +1127,11 @@ export default function RecordsClient({
           <div
             ref={gridRef}
             className={`shop-grid view-${effectiveView} ${stuck ? "has-sticky-bar" : ""}`}
+            style={
+              stuck
+                ? ({ "--shop-bar-h": `${barH}px` } as CSSProperties)
+                : undefined
+            }
           >
             {activeSort === "artist"
               ? // Letter separators only make sense alphabetically; they stick
