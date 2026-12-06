@@ -451,6 +451,13 @@ html:has(.shop) {
   height: 56px;
   object-fit: contain;
   margin-block: -6px;
+  transition: transform 0.25s ease;
+}
+/* The emblem answers the pointer like the hero one does: a slight lift and
+   a tip of the hat toward the name. */
+.shop-nav-home:hover .shop-nav-logo,
+.shop-nav-home:focus-visible .shop-nav-logo {
+  transform: scale(1.08) rotate(-4deg);
 }
 .shop-nav-brand {
   font-family: var(--font-heading);
@@ -1464,14 +1471,26 @@ html:has(.shop) {
   z-index: 5;
   padding-block: var(--space-1);
   background: var(--color-bg);
+  /* The band runs a little past the grid on both sides, so the engraved
+     capitals (J and Q swash wide of their box) sit inside it, and it clips
+     what it holds: every earlier letter stays pinned in the same spot
+     underneath, and their tails used to show as stray marks. */
+  margin-inline: calc(var(--space-3) * -1);
+  padding-inline: var(--space-3);
+  overflow: clip;
 }
 /* Pinned to the top of the window (records-client.tsx sets this), it covers
-   everything sliding under it, a hovered card included. */
+   everything sliding under it, a hovered card included. A hairline along
+   its bottom marks the edge the cards pass beneath. It is drawn inside the
+   band, so each newer letter's band covers the ones pinned beneath it; an
+   outside shadow stacked them into one dark rule. */
 .shop .shop-letter-sep.is-pinned {
   z-index: 7;
+  box-shadow: inset 0 -1px 0 var(--color-divider);
 }
+/* Just under the condensed bar, whose height records-client.tsx measures. */
 .shop-grid.has-sticky-bar .shop-letter-sep {
-  top: 56px;
+  top: var(--shop-bar-h, 56px);
 }
 .shop .shop-letter-sep::after {
   content: "";
@@ -3239,6 +3258,7 @@ html:has(.shop) {
     animation: none;
   }
   .shop-hero-logo-zoom img,
+  .shop-nav-logo,
   .shop .shop-logo-viewer-img,
   .shop-hero-logo-badge {
     transition: none;
