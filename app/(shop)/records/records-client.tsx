@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -24,9 +25,11 @@ import {
   TOP_SHELF_LABEL,
   TOP_SHELF_NOTE,
 } from "@/lib/record-info";
+import { itemName } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
 import { DiscPeek } from "./disc-peek";
+import { StackedName } from "./stacked-name";
 import {
   BundleBar,
   BundleToggle,
@@ -61,6 +64,25 @@ const SORT_OPTIONS: SortOption[] = [
 ];
 const AVAIL_OPTIONS: AvailOption[] = ["all", "open", "sold"];
 
+// What a covers-view card shows as badges over the cover, said after its
+// visible text for screen readers (the badges themselves are aria-hidden).
+// A sold record's name never carries a price.
+function compactFacts(
+  r: DbRecord,
+  held: boolean,
+  reduced: boolean,
+  disc: DiscStyle | undefined,
+) {
+  const facts: string[] = [];
+  if (r.sold) facts.push("sold");
+  else if (held) facts.push("on hold");
+  else if (reduced) facts.push(`price cut ${dropPct(r)}%`);
+  else if (r.top_shelf) facts.push(TOP_SHELF_LABEL);
+  if (disc && disc.mode !== "picture") facts.push(`${disc.label} vinyl`);
+  if (r.photo_urls?.length && !r.sold) facts.push("actual copy pictured");
+  return facts.length ? `, ${facts.join(", ")}` : "";
+}
+
 export default function RecordsClient({
   records,
   discStyles,
@@ -88,10 +110,27 @@ export default function RecordsClient({
   const [buySheet, setBuySheet] = useState<BuySheet | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [view, setView] = useState<ViewOption | null>(null);
-  // Phones fold every control but the search box behind a "Filters" button.
+  // Phones fold every control but the search box behind a "Filters" button;
+  // wider screens fold condition, price, decade and the letters behind
+  // "More filters". One switch for both, so a resize keeps it.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [stuck, setStuck] = useState(false);
+  // Height of the condensed bar, so a pinned letter heading sits just under
+  // it rather than a pixel or two beneath its edge (the bar grows with text
+  // size and on phones).
+  const [barH, setBarH] = useState(56);
+  const barObserver = useRef<ResizeObserver | null>(null);
+  const barRef = useCallback((el: HTMLDivElement | null) => {
+    barObserver.current?.disconnect();
+    barObserver.current = null;
+    if (!el) return;
+    const ro = new ResizeObserver(() =>
+      setBarH(Math.floor(el.getBoundingClientRect().height))
+    );
+    ro.observe(el);
+    barObserver.current = ro;
+  }, []);
   const [liveMessage, setLiveMessage] = useState("");
 
   const controlsRef = useRef<HTMLElement | null>(null);
@@ -261,6 +300,14 @@ export default function RecordsClient({
     Number(collection !== null) +
     Number(letter !== null);
 
+  // The ones folded behind "More filters" on wider screens, for its
+  // "More filters · 2" label.
+  const moreFilters =
+    Number(grade !== "any") +
+    Number(priceBand !== "any") +
+    Number(decade !== "all") +
+    Number(letter !== null);
+
   // An explicit choice wins; otherwise the covers grid.
   const effectiveView: ViewOption = view ?? "compact";
 
@@ -335,6 +382,17 @@ export default function RecordsClient({
     if (c) setCollection(c);
     const l = params.get("letter");
     if (l && LETTERS.includes(l)) setLetter(l);
+    // A link that sets a folded filter opens "More filters", so what
+    // narrows the list is in sight. Not on phones: their summary line says
+    // so already, and the opened panel would push the covers off screen.
+    const setsFolded =
+      (cond && (GRADE_FLOORS as readonly string[]).includes(cond)) ||
+      (pr && PRICE_BANDS.some((b) => b.key === pr)) ||
+      (dec && /^\d{4}s$/.test(dec)) ||
+      (l && LETTERS.includes(l));
+    if (setsFolded && window.matchMedia("(min-width: 641px)").matches) {
+      setFiltersOpen(true);
+    }
     const m = window.location.hash.match(/^#r-(\d+)$/);
     if (m) {
       const id = Number(m[1]);
@@ -418,11 +476,11 @@ export default function RecordsClient({
           );
         }
       },
-      { threshold: 1, rootMargin: `-${(stuck ? 56 : 0) + 1}px 0px 0px 0px` }
+      { threshold: 1, rootMargin: `-${(stuck ? barH : 0) + 1}px 0px 0px 0px` }
     );
     seps.forEach((s) => io.observe(s));
     return () => io.disconnect();
-  }, [stuck, activeSort, effectiveView, visible]);
+  }, [stuck, barH, activeSort, effectiveView, visible]);
 
   function openLightbox(r: DbRecord, index: number) {
     track(r.id, "photo_open");
@@ -463,17 +521,17 @@ export default function RecordsClient({
           ) : null}
           {r.sold ? null : <span className="record-price">${r.price}</span>}
           <Link href={recordPath(r)}>
-            Details<span className="visually-hidden"> for {r.artist} — {r.title}</span> →
+            Details<span className="visually-hidden"> for {itemName(r.artist, r.title)}</span> →
           </Link>
         </div>
 
         {r.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
           <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in
+            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in
             case it falls through.
           </p>
         ) : SELLER_INFO.redditUsername ? (
@@ -516,13 +574,11 @@ export default function RecordsClient({
             inBundle ? "is-selected" : ""
           } ${highlightId === r.id ? "is-highlighted" : ""}`}
         >
-        <Link
-          href={href}
-          className="record-compact-link"
-          aria-label={`${r.artist} — ${r.title}, ${
-            r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`
-          }${disc && disc.mode !== "picture" ? `, ${disc.label} vinyl` : ""}`}
-        >
+        {/* No aria-label: the link's name is its visible text (artist,
+            title, price, grade), so voice control users can say what they
+            see. The cover badges are hidden from assistive tech; their facts
+            follow the visible text in a hidden span instead. */}
+        <Link href={href} className="record-compact-link">
           <span className="record-compact-cover-wrap">
             <DiscPeek id={r.id} style={disc} />
             <span
@@ -535,16 +591,20 @@ export default function RecordsClient({
                 alt=""
                 width={300}
                 height={300}
-                sizes="(min-width: 640px) 160px, 33vw"
+                // Phones show two covers a row, each about 40% of the
+                // screen. 33vw under-asked, so a 3x phone jumped to the
+                // 640w file; 40vw lands on the 480w one (next.config.ts).
+                sizes="(min-width: 640px) 160px, 40vw"
               />
             ) : (
-              <span className="initials" style={{ color: tint.text }}>
+              <span className="initials" style={{ color: tint.text }} aria-hidden="true">
                 {initials(r.artist)}
               </span>
             )}
             {r.sold ? (
               <span
                 className="tag record-mini-badge"
+                aria-hidden="true"
                 style={{
                   background: "var(--color-neutral-800)",
                   color: "var(--color-neutral-100)",
@@ -553,19 +613,21 @@ export default function RecordsClient({
                 SOLD
               </span>
             ) : held ? (
-              <span className="tag tag-accent record-mini-badge">HOLD</span>
+              <span className="tag tag-accent record-mini-badge" aria-hidden="true">
+                HOLD
+              </span>
             ) : reduced ? (
-              <span className="tag tag-accent-2 record-mini-badge">
+              <span className="tag tag-accent-2 record-mini-badge" aria-hidden="true">
                 ↓ {dropPct(r)}%
               </span>
             ) : r.top_shelf ? (
-              <span className="tag tag-top-shelf record-mini-badge">
+              <span className="tag tag-top-shelf record-mini-badge" aria-hidden="true">
                 TOP SHELF
               </span>
             ) : null}
             {/* The cover shown is this very copy, not Discogs' stock image. */}
             {r.photo_urls?.length && !r.sold ? (
-              <span className="tag record-photo-badge">
+              <span className="tag record-photo-badge" aria-hidden="true">
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
                   <path
                     fill="currentColor"
@@ -574,7 +636,6 @@ export default function RecordsClient({
                   />
                 </svg>
                 Actual copy
-                <span className="visually-hidden"> pictured</span>
               </span>
             ) : null}
           </span>
@@ -583,13 +644,21 @@ export default function RecordsClient({
               by the same artist both read "Fleetwood Ma…" on a phone. */}
           <span className="record-compact-names">
             <span className="record-compact-artist">{r.artist}</span>
+            <span className="visually-hidden">, </span>
             <span className="record-compact-album">{r.title}</span>
           </span>
+          {/* Hidden commas and "graded" so a screen reader says "Artist,
+              Title, $25, graded VG+/VG+" rather than "$25VG+/VG+". */}
           <span className="record-compact-price">
+            <span className="visually-hidden">, </span>
             {r.sold ? null : `$${r.price}`}
+            <span className="visually-hidden">{r.sold ? "graded " : ", graded "}</span>
             <span className="record-compact-grade">
               {r.media}/{r.sleeve}
             </span>
+          </span>
+          <span className="visually-hidden">
+            {compactFacts(r, held, reduced, disc)}
           </span>
         </Link>
         {r.sold || held ? null : (
@@ -598,7 +667,7 @@ export default function RecordsClient({
               type="button"
               className={`record-compact-add ${inBundle ? "is-selected" : ""}`}
               aria-pressed={inBundle}
-              aria-label={`${inBundle ? "Remove" : "Add"} ${r.artist} — ${r.title} ${
+              aria-label={`${inBundle ? "Remove" : "Add"} ${itemName(r.artist, r.title)} ${
                 inBundle ? "from" : "to"
               } your bundle`}
               title={inBundle ? "In your bundle" : "Add to bundle"}
@@ -667,7 +736,7 @@ export default function RecordsClient({
                 key={url}
                 type="button"
                 onClick={() => openLightbox(r, i + 1)}
-                aria-label={`View photo ${i + 2} of ${r.artist} — ${r.title}`}
+                aria-label={`View photo ${i + 2} of ${itemName(r.artist, r.title)}`}
               >
                 <Image
                   src={url}
@@ -684,7 +753,7 @@ export default function RecordsClient({
         <div>
           <div className="record-title">
             <Link href={href}>
-              {r.artist} — {r.title}
+              <StackedName artist={r.artist} title={r.title} />
             </Link>
           </div>
           <div className="record-meta">
@@ -702,7 +771,7 @@ export default function RecordsClient({
   function sortOptions() {
     return (
       <>
-        <option value="artist">Sort: Artist A–Z</option>
+        <option value="artist">Sort: Artist A to Z</option>
         <option value="price-asc">Price: low → high</option>
         <option value="price-desc">Price: high → low</option>
         {canSortByDiscount ? (
@@ -744,9 +813,9 @@ export default function RecordsClient({
       {drops.length > 0 ? (
         <section className="shop-shell shop-section">
           <div className="shop-section-head">
-            <h2>Drink me — overnight price drops</h2>
+            <h2>Drink me: overnight price drops</h2>
             <span className="shop-muted">
-              prices track Discogs daily — these fell overnight
+              prices track Discogs daily, and these fell overnight
             </span>
           </div>
           <div className="shop-drops">
@@ -769,13 +838,14 @@ export default function RecordsClient({
                         alt=""
                         width={68}
                         height={68}
+                        sizes="34px"
                       />
                     ) : (
                       initials(r.artist)
                     )}
                   </span>
                   <span className="name">
-                    {r.artist} — {r.title}
+                    <StackedName artist={r.artist} title={r.title} />
                   </span>
                   <span className="tag tag-accent-2">↓ {dropPct(r)}%</span>
                 </Link>
@@ -786,7 +856,7 @@ export default function RecordsClient({
       ) : null}
 
       {justIn.length > 0 ? (
-        <section className="shop-shell shop-section">
+        <section className="shop-shell shop-section shop-just-in">
           <div className="shop-section-head">
             <h2>Just in</h2>
             <span className="shop-muted">
@@ -808,13 +878,13 @@ export default function RecordsClient({
                     style={cover ? undefined : { background: tint.bg }}
                   >
                     {cover ? (
-                      <Image src={cover} alt="" width={68} height={68} />
+                      <Image src={cover} alt="" width={68} height={68} sizes="34px" />
                     ) : (
                       initials(r.artist)
                     )}
                   </span>
                   <span className="name">
-                    {r.artist} — {r.title}
+                    <StackedName artist={r.artist} title={r.title} />
                   </span>
                   <span className="tag tag-outline">${r.price}</span>
                 </Link>
@@ -897,54 +967,11 @@ export default function RecordsClient({
           {viewToggle()}
         </div>
 
-        <div className="shop-filter-row" role="group" aria-label="More filters">
-          <select
-            className="input"
-            aria-label="Filter by condition"
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-          >
-            <option value="any">Condition: Any</option>
-            {GRADE_FLOORS.map((g) => (
-              <option key={g} value={g}>
-                {g} or better
-              </option>
-            ))}
-          </select>
-          <select
-            className="input"
-            aria-label="Filter by price"
-            value={priceBand}
-            onChange={(e) => setPriceBand(e.target.value)}
-          >
-            <option value="any">Price: Any</option>
-            {PRICE_BANDS.map((b) => (
-              <option key={b.key} value={b.key}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-          {decades.length > 1 ? (
-            <select
-              className="input"
-              aria-label="Filter by pressing decade"
-              value={decade}
-              onChange={(e) => setDecade(e.target.value)}
-            >
-              <option value="all">Pressed: Any decade</option>
-              {decades.map((d) => (
-                <option key={d} value={d}>
-                  Pressed in the {d}
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </div>
-
         {/* Phones (shop.css): this row stays out while the filters are
             folded, as one line: the way into the crate, then the collections
-            as a strip to swipe along. On wider screens the wrapper vanishes
-            and the view switch above does the crate's job. */}
+            as a strip to swipe along. On wider screens the view switch above
+            does the crate's job, and the collections share their line with
+            the count and the "More filters" switch. */}
         <div className="shop-quick-row">
           <button
             type="button"
@@ -990,41 +1017,113 @@ export default function RecordsClient({
             ))}
           </div>
         ) : null}
-        </div>
-
-        <div className="shop-letter-row">
-          <div
-            className="shop-letters"
-            role="group"
-            aria-label="Browse by artist letter"
-          >
+          <div className="shop-more-bar">
+            <span className="shop-muted">{countLabel}</span>
+            {hasFilters ? (
+              <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : null}
             <button
               type="button"
-              className="shop-letter"
-              aria-pressed={letter === null}
-              onClick={() => setLetter(null)}
+              className="btn btn-secondary shop-more-toggle"
+              aria-expanded={filtersOpen}
+              aria-controls="shop-more-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
             >
-              All
+              More filters{moreFilters > 0 ? ` · ${moreFilters}` : ""}
+              <span className="shop-more-caret" aria-hidden="true" />
             </button>
-            {LETTERS.map((l) => (
+          </div>
+        </div>
+
+        {/* Wider screens: condition, price, decade and the letters, folded
+            until "More filters" opens them (phones: until "Filters" does).
+            Folding only hides them: what they are set to still applies,
+            and the switch counts it. */}
+        <div
+          id="shop-more-filters"
+          className="shop-more-panel"
+          hidden={!filtersOpen}
+        >
+          <div className="shop-filter-row" role="group" aria-label="Condition, price and pressing">
+            <select
+              className="input"
+              aria-label="Filter by condition"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+            >
+              <option value="any">Condition: Any</option>
+              {GRADE_FLOORS.map((g) => (
+                <option key={g} value={g}>
+                  {g} or better
+                </option>
+              ))}
+            </select>
+            <select
+              className="input"
+              aria-label="Filter by price"
+              value={priceBand}
+              onChange={(e) => setPriceBand(e.target.value)}
+            >
+              <option value="any">Price: Any</option>
+              {PRICE_BANDS.map((b) => (
+                <option key={b.key} value={b.key}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+            {decades.length > 1 ? (
+              <select
+                className="input"
+                aria-label="Filter by pressing decade"
+                value={decade}
+                onChange={(e) => setDecade(e.target.value)}
+              >
+                <option value="all">Pressed: Any decade</option>
+                {decades.map((d) => (
+                  <option key={d} value={d}>
+                    Pressed in the {d}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+
+          <div className="shop-letter-row">
+            <div
+              className="shop-letters"
+              role="group"
+              aria-label="Browse by artist letter"
+            >
               <button
-                key={l}
                 type="button"
                 className="shop-letter"
-                aria-pressed={letter === l}
-                disabled={!activeLetters.has(l)}
-                onClick={() => setLetter(letter === l ? null : l)}
+                aria-pressed={letter === null}
+                onClick={() => setLetter(null)}
               >
-                {l}
+                All
               </button>
-            ))}
+              {LETTERS.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  className="shop-letter"
+                  aria-pressed={letter === l}
+                  disabled={!activeLetters.has(l)}
+                  onClick={() => setLetter(letter === l ? null : l)}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <span className="shop-muted">{countLabel}</span>
+            {hasFilters ? (
+              <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : null}
           </div>
-          <span className="shop-muted">{countLabel}</span>
-          {hasFilters ? (
-            <button type="button" className="btn btn-ghost" onClick={clearFilters}>
-              Clear filters
-            </button>
-          ) : null}
         </div>
 
         {/* Phones, filters folded: what the list is narrowed to, and the way
@@ -1040,7 +1139,7 @@ export default function RecordsClient({
       </section>
 
       {stuck ? (
-        <div className="shop-sticky-bar">
+        <div className="shop-sticky-bar" ref={barRef}>
           <div className="shop-shell shop-sticky-inner">
             <input
               type="search"
@@ -1105,6 +1204,11 @@ export default function RecordsClient({
           <div
             ref={gridRef}
             className={`shop-grid view-${effectiveView} ${stuck ? "has-sticky-bar" : ""}`}
+            style={
+              stuck
+                ? ({ "--shop-bar-h": `${barH}px` } as CSSProperties)
+                : undefined
+            }
           >
             {activeSort === "artist"
               ? // Letter separators only make sense alphabetically; they stick

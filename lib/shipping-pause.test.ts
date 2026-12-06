@@ -48,8 +48,8 @@ test("shipping pause: active before and during the window, gone from the ship da
 });
 
 test("shipping pause: date ranges collapse within a month", () => {
-  assert.equal(formatDayRange("2026-11-03", "2026-11-11"), "Nov 3–11");
-  assert.equal(formatDayRange("2026-11-28", "2026-12-03"), "Nov 28 – Dec 3");
+  assert.equal(formatDayRange("2026-11-03", "2026-11-11"), "Nov 3 to 11");
+  assert.equal(formatDayRange("2026-11-28", "2026-12-03"), "Nov 28 to Dec 3");
   assert.equal(formatDayRange("2026-11-03", "2026-11-03"), "Nov 3");
 });
 
@@ -57,11 +57,11 @@ test("shipping pause: the customer sentence", () => {
   const p = parseShippingPause(nov)!;
   assert.equal(
     shippingPauseSentence(p),
-    "Heads up: I'm away Nov 3–11. Anything requested in that window ships Thursday, Nov 12."
+    "Heads up: I'm away Nov 3 to 11. Anything requested in that window ships Thursday, Nov 12."
   );
   assert.equal(
     shippingPauseSentence({ ...p, note: "Thanks for your patience!" }),
-    "Heads up: I'm away Nov 3–11. Anything requested in that window ships Thursday, Nov 12. Thanks for your patience!"
+    "Heads up: I'm away Nov 3 to 11. Anything requested in that window ships Thursday, Nov 12. Thanks for your patience!"
   );
   assert.equal(
     shippingPauseSentence({ from: "2026-11-03", until: "2026-11-03", shipsOn: "2026-11-04", note: "" }),

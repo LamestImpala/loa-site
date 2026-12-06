@@ -12,9 +12,9 @@ import {
 import ItemsClient from "../items-client";
 
 export const metadata: Metadata = {
-  title: "Pearl Jam Concert Posters — Curiouser Records",
+  title: "Pearl Jam Concert Posters | Curiouser Records",
   description:
-    "Pearl Jam concert posters from my own wall — show posters by the artists who made them, stored flat, shipped rolled in a tube.",
+    "Pearl Jam concert posters from my own wall: show posters by the artists who made them, stored flat, shipped rolled in a tube.",
   alternates: { canonical: "/posters" },
 };
 

@@ -28,6 +28,9 @@ const nextConfig: NextConfig = {
     // AVIF first: about a third smaller than WebP for the covers and the
     // hero engraving, which matters on a slow phone. WebP for the rest.
     formats: ["image/avif", "image/webp"],
+    // The default steps plus 480: catalog covers on a 3x phone draw at
+    // ~460 device px, and the next default step up is 640.
+    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384, 480],
     // The optimizer fetches whatever these patterns allow, so each one names
     // an exact host, no port and no query string. A field left out means
     // "anything" (see remotePatterns in the next/image docs).

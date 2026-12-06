@@ -5,18 +5,18 @@ const SHARE_CARD = {
   url: "/images/brand/share-card.jpg",
   width: 1200,
   height: 630,
-  alt: "Curiouser Records — the engraved White Rabbit emblem over a celestial engraving: used vinyl from Phoenix, AZ",
+  alt: "Curiouser Records: the engraved White Rabbit emblem over a celestial engraving: used vinyl from Phoenix, AZ",
 };
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://curiouserrecords.com"),
-  title: "Curiouser Records — Used Vinyl from Phoenix, AZ",
+  title: "Curiouser Records | Used Vinyl from Phoenix, AZ",
   description:
-    "Curiouser and curiouser vinyl finds — used records graded to the Goldmine standard and shipped in proper LP mailers.",
+    "Curiouser and curiouser vinyl finds: used records graded to the Goldmine standard and shipped in proper LP mailers.",
   openGraph: {
     title: "Curiouser Records",
     description:
-      "Curiouser and curiouser vinyl finds — used records graded to the Goldmine standard and shipped in proper LP mailers.",
+      "Curiouser and curiouser vinyl finds: used records graded to the Goldmine standard and shipped in proper LP mailers.",
     url: "https://curiouserrecords.com",
     siteName: "Curiouser Records",
     locale: "en_US",
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Curiouser Records",
     description:
-      "Curiouser and curiouser vinyl finds — used records graded to the Goldmine standard and shipped in proper LP mailers.",
+      "Curiouser and curiouser vinyl finds: used records graded to the Goldmine standard and shipped in proper LP mailers.",
     images: [SHARE_CARD],
   },
 };

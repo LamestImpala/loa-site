@@ -13,9 +13,9 @@ import {
 import ItemsClient from "../items-client";
 
 export const metadata: Metadata = {
-  title: "Audio Equipment for Sale — Curiouser Records",
+  title: "Audio Equipment for Sale | Curiouser Records",
   description:
-    "Turntables, amplifiers and other hi-fi gear from my own system — tested before listing, described honestly, shipped boxed or picked up in Phoenix.",
+    "Turntables, amplifiers and other hi-fi gear from my own system, tested before listing, described honestly, shipped boxed or picked up in Phoenix.",
   alternates: { canonical: "/equipment" },
 };
 

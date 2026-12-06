@@ -22,7 +22,7 @@ export const PER_VISITOR_HOUR = 5;
 export const PER_EMAIL_DAY = 3;
 
 const HOUR_MS = 60 * 60 * 1000;
-const BUSY = "Too many requests right now — please try again in a bit.";
+const BUSY = "Too many requests right now. Please try again in a bit.";
 
 export type SaveResult = { ok: true } | { ok: false; status: number; error: string };
 

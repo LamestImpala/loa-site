@@ -23,6 +23,7 @@ import {
   kindOf,
   shippingFor,
   type ShippingQuote,
+  itemName,
 } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import { shippingPauseSentence, shippingPauseShort } from "@/lib/shipping-pause";
@@ -375,7 +376,7 @@ function bundleShipNote(q: ShippingQuote): string {
 // saved when the buyer clicks send, same as the bundle flow.
 function singleRequestMessage(r: DbRecord, hasPost: boolean, refCode: string) {
   const kind = kindOf(r);
-  const subject = `${KIND_LABELS[kind]} purchase: ${r.artist} — ${r.title}`;
+  const subject = `${KIND_LABELS[kind]} purchase: ${itemName(r.artist, r.title)}`;
   const commentLine = hasPost
     ? "\nI'll also comment on your Reddit post to confirm I sent this DM.\n"
     : "";
@@ -451,7 +452,7 @@ function persistOrderRequest(
 // with the same list, which still reaches the admin's inbox.
 function mailtoFallback(list: DbRecord[]) {
   const { lines, total } = bundleBreakdown(list);
-  const subject = `${list.length === 1 ? KIND_LABELS[kindOf(list[0])] : "Purchase"} request: ${list.length === 1 ? `${list[0].artist} — ${list[0].title}` : bundleKindSummary(list)}`;
+  const subject = `${list.length === 1 ? KIND_LABELS[kindOf(list[0])] : "Purchase"} request: ${list.length === 1 ? itemName(list[0].artist, list[0].title) : bundleKindSummary(list)}`;
   const body = `Hi! I'd like to buy:\n\n${lines.join("\n")}\n\nTotal: $${total}\n\n(Found on https://curiouserrecords.com)\n`;
   return `mailto:${SELLER_INFO.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
@@ -545,7 +546,7 @@ export function BuyDialog({
     try {
       await navigator.clipboard.writeText(message);
       setMessageCopied(true);
-      announce("Message copied — paste it into the Reddit DM.");
+      announce("Message copied. Paste it into the Reddit DM.");
       setTimeout(() => setMessageCopied(false), 2500);
     } catch {
       window.prompt("Copy this message, then paste it into the DM:", message);
@@ -591,12 +592,12 @@ export function BuyDialog({
       setEmailStatus({ kind: "sent", refCode: body.refCode, email });
       announce(`Request sent, reference ${body.refCode}.`);
     } catch {
-      setEmailStatus({ kind: "error", message: "Couldn't reach the shop — check your connection." });
+      setEmailStatus({ kind: "error", message: "Couldn't reach the shop. Check your connection." });
     }
   }
 
   async function copyCommentAndOpenPost() {
-    const titles = items.map((r) => `${r.artist} — ${r.title}`);
+    const titles = items.map((r) => itemName(r.artist, r.title));
     const comment =
       items.length === 1
         ? `Sent you a DM about ${titles[0]}!`
@@ -639,7 +640,7 @@ export function BuyDialog({
             {items.map((r) => (
               <li key={r.id}>
                 <span>
-                  {r.artist} — {r.title}
+                  {itemName(r.artist, r.title)}
                   {kindOf(r) !== "record" ? (
                     <>
                       {" "}
@@ -653,11 +654,11 @@ export function BuyDialog({
                     <button
                       type="button"
                       className="shop-dialog-item-remove"
-                      aria-label={`Remove ${r.artist} — ${r.title} from your bundle`}
+                      aria-label={`Remove ${itemName(r.artist, r.title)} from your bundle`}
                       title="Remove from bundle"
                       onClick={() => {
                         onRemove?.(r.id);
-                        announce(`Removed ${r.artist} — ${r.title} from your bundle.`);
+                        announce(`Removed ${itemName(r.artist, r.title)} from your bundle.`);
                       }}
                     >
                       ×
@@ -684,7 +685,7 @@ export function BuyDialog({
           ) : null}
           {emailStatus.kind === "sent" ? (
             <div className="shop-dialog-success" role="status">
-              <strong>Request sent — ref {emailStatus.refCode}</strong>
+              <strong>Request sent: ref {emailStatus.refCode}</strong>
               <p>
                 A confirmation is on its way to {emailStatus.email}. I&rsquo;ll
                 reply from {SELLER_INFO.contactEmail}, usually within a day,
@@ -823,7 +824,7 @@ export function BuyDialog({
                   <p className="shop-dialog-hint">
                     {hasPost
                       ? "Two quick steps, per subreddit rules: open the pre-filled Reddit DM (edit anything before sending), then paste the copied comment on the sale post."
-                      : "This opens a pre-filled Reddit DM — edit anything before sending."}{" "}
+                      : "This opens a pre-filled Reddit DM. Edit anything before sending."}{" "}
                     Everything happens on Reddit; no account needed here.
                   </p>
                   <label className="shop-dialog-field">
@@ -849,7 +850,7 @@ export function BuyDialog({
                     onClick={() => sendRequest(items)}
                   >
                     {messageCopied
-                      ? "Message copied — paste into the DM"
+                      ? "Message copied, paste it into the DM"
                       : hasPost
                         ? "1. Open the pre-filled DM ↗"
                         : "Open the pre-filled DM ↗"}
@@ -924,7 +925,7 @@ export function PhotoLightbox({
         >
           <div className="shop-lightbox-top">
             <span className="shop-lightbox-title">
-              {withFigures(`${state.record.artist} — ${state.record.title}`)}
+              {withFigures(itemName(state.record.artist, state.record.title))}
             </span>
             <span className="shop-lightbox-count">
               {state.index + 1} / {photos.length}
@@ -952,7 +953,7 @@ export function PhotoLightbox({
             <Image
               key={src}
               src={src}
-              alt={`${state.record.artist} — ${state.record.title}, photo ${state.index + 1} of ${photos.length}`}
+              alt={`${itemName(state.record.artist, state.record.title)}, photo ${state.index + 1} of ${photos.length}`}
               width={1200}
               height={1200}
               sizes="100vw"

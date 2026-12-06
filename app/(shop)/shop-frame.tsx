@@ -16,6 +16,7 @@ import "./celestial-motion.css";
 import "./shop.css";
 import VisitTracker from "./visit-tracker";
 import ShopNavLinks from "./shop-nav-links";
+import SkipLink from "./skip-link";
 import { ShippingPauseBanner, ShippingPauseProvider } from "./shipping-pause";
 import { getListedItems, getShippingPause } from "./records/data";
 
@@ -85,9 +86,7 @@ export async function ShopFrame({
     <div
       className={`shop ${fell.variable} ${fellItalic.variable} ${fellSC.variable} ${alice.variable} ${caslon.variable}`}
     >
-      <a className="shop-skip-link" href="#records">
-        Skip to the listings
-      </a>
+      <SkipLink />
       <nav className="shop-nav">
         <Link
           className="shop-nav-home"
@@ -118,7 +117,7 @@ export async function ShopFrame({
       <div className="shop-rule" aria-hidden />
       <ShippingPauseBanner pause={pause} />
 
-      <main>
+      <main id="main">
         <ShippingPauseProvider pause={pause}>{children}</ShippingPauseProvider>
       </main>
       <VisitTracker />
@@ -131,8 +130,8 @@ export async function ShopFrame({
             <p>
               I&rsquo;m a late-onset audiophile in Phoenix thinning out a
               collection that got away from me. Everything is play-graded under
-              good light to the Goldmine standard — if I&rsquo;m unsure between
-              two grades, I use the lower one. Prices track Discogs daily
+              good light to the Goldmine standard, and when I&rsquo;m torn
+              between two grades I use the lower one. Prices track Discogs daily
               {hasDrops ? (
                 <>, so the &ldquo;Drink me&rdquo; drops are genuine.</>
               ) : (
@@ -150,7 +149,7 @@ export async function ShopFrame({
             <div className="shop-footer-grades-list">
               {GRADES.map((g) => (
                 <div key={g.code}>
-                  <strong>{g.code}</strong> — {g.meaning}
+                  <strong>{g.code}</strong>: {g.meaning}
                 </div>
               ))}
             </div>

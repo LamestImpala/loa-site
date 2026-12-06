@@ -14,7 +14,7 @@ import { CelestialBand, GardenWall } from "../shop-hero";
 // must match this page, so change the two together.
 
 export const metadata: Metadata = {
-  title: "Returns — Curiouser Records",
+  title: "Returns | Curiouser Records",
   description: `Return policy for Curiouser Records: anything that arrives damaged or not as described can come back within ${RETURN_WINDOW_DAYS} days, at no cost to you, for a full refund.`,
   alternates: { canonical: "/returns" },
 };
