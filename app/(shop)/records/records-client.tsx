@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { COVER_LIFT, CoverTransition } from "../page-transitions";
 import {
   LETTERS,
   SELLER_INFO,
@@ -578,7 +579,11 @@ export default function RecordsClient({
             title, price, grade), so voice control users can say what they
             see. The cover badges are hidden from assistive tech; their facts
             follow the visible text in a hidden span instead. */}
-        <Link href={href} className="record-compact-link">
+        <Link
+          href={href}
+          transitionTypes={COVER_LIFT}
+          className="record-compact-link"
+        >
           <span className="record-compact-cover-wrap">
             <DiscPeek id={r.id} style={disc} />
             <span
@@ -586,16 +591,18 @@ export default function RecordsClient({
               style={cover ? undefined : { background: tint.bg }}
             >
             {cover ? (
-              <Image
-                src={cover}
-                alt=""
-                width={300}
-                height={300}
-                // Phones show two covers a row, each about 40% of the
-                // screen. 33vw under-asked, so a 3x phone jumped to the
-                // 640w file; 40vw lands on the 480w one (next.config.ts).
-                sizes="(min-width: 640px) 160px, 40vw"
-              />
+              <CoverTransition id={r.id}>
+                <Image
+                  src={cover}
+                  alt=""
+                  width={300}
+                  height={300}
+                  // Phones show two covers a row, each about 40% of the
+                  // screen. 33vw under-asked, so a 3x phone jumped to the
+                  // 640w file; 40vw lands on the 480w one (next.config.ts).
+                  sizes="(min-width: 640px) 160px, 40vw"
+                />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }} aria-hidden="true">
                 {initials(r.artist)}
@@ -692,19 +699,22 @@ export default function RecordsClient({
           <DiscPeek id={r.id} style={disc} />
           <Link
             href={href}
+            transitionTypes={COVER_LIFT}
             className="record-cover"
             style={cover ? undefined : { background: tint.bg }}
             tabIndex={-1}
             aria-hidden="true"
           >
             {cover ? (
-              <Image
-                src={cover}
-                alt=""
-                width={600}
-                height={600}
-                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
-              />
+              <CoverTransition id={r.id}>
+                <Image
+                  src={cover}
+                  alt=""
+                  width={600}
+                  height={600}
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
+                />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }}>
                 {initials(r.artist)}
@@ -752,7 +762,7 @@ export default function RecordsClient({
 
         <div>
           <div className="record-title">
-            <Link href={href}>
+            <Link href={href} transitionTypes={COVER_LIFT}>
               <StackedName artist={r.artist} title={r.title} />
             </Link>
           </div>
