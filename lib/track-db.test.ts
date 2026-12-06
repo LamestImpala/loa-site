@@ -19,6 +19,7 @@ const visit: TrackHit = {
   path: "/records/r/118-eric-clapton",
   recordId: 118,
   referrerHost: "reddit.com",
+  campaign: null,
 };
 
 // A stand-in for the rate_hit() database function: the same counting, in
@@ -69,6 +70,13 @@ test("save: a click lands in record_events, a page load in shop_visits", async (
     p_window_seconds: TRACK_WINDOW_SECONDS,
   });
   assert.ok(!JSON.stringify(db.tables).includes("v1"));
+});
+
+test("save: a visit from a tagged post keeps the tag", async () => {
+  const { client, db } = fakeSupabase({ record_events: [], shop_visits: [] });
+  withCounter(db);
+  assert.equal(await saveTrack(client, { ...visit, campaign: "1206-k3f9" }, "v1"), "saved");
+  assert.equal(db.tables.shop_visits[0].campaign, "1206-k3f9");
 });
 
 test("per-visitor limit: clicks and visits share it, and the hit past it is dropped silently", async () => {

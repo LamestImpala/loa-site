@@ -37,13 +37,35 @@ export const SHOP_URL = "https://curiouserrecords.com";
 
 // Every shop link in a post says it came from Reddit: the app and many
 // browsers send no referrer, so without the tag most of those visits can't
-// be told from any other (landingReferrer in lib/track.ts reads it).
-const REDDIT_TAG = "utm_source=reddit";
-const SHOP_LINK = `[curiouserrecords.com](${SHOP_URL}/?${REDDIT_TAG})`;
-const shopRecordUrl = (r: DbRecord) =>
-  `${SHOP_URL}${recordPath(r)}?${REDDIT_TAG}`;
+// be told from any other. The post's own tag says which post it was. Both
+// are read by lib/track.ts and counted by ./reddit-report.ts.
+export type PostTag = string | null | undefined;
+const linkQuery = (tag: PostTag) =>
+  `utm_source=reddit${tag ? `&utm_campaign=${tag}` : ""}`;
+const shopLink = (tag: PostTag) =>
+  `[curiouserrecords.com](${SHOP_URL}/?${linkQuery(tag)})`;
+const shopRecordUrl = (r: DbRecord, tag: PostTag) =>
+  `${SHOP_URL}${recordPath(r)}?${linkQuery(tag)}`;
 
-const REDDIT_HOW_TO_BUY = `**How to buy:** browse the full list with live prices at ${SHOP_LINK}. Every record has a "Request to buy" button that pre-fills a DM to me. Or just PM me here; I'm happy to complete everything through Reddit messages. First come, first served.
+// A new post's tag: the day it was copied plus four random characters
+// ("1206-k3f9"), since one day can see several copies. It is in the links
+// before the post is saved, so it can't be the row's id.
+export function newPostTag(
+  now: Date = new Date(),
+  random: () => number = Math.random
+): string {
+  const day = [now.getMonth() + 1, now.getDate()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("");
+  const chars = "abcdefghijkmnpqrstuvwxyz23456789";
+  const code = Array.from(
+    { length: 4 },
+    () => chars[Math.floor(random() * chars.length)]
+  ).join("");
+  return `${day}-${code}`;
+}
+
+const howToBuy = (tag: PostTag) => `**How to buy:** browse the full list with live prices at ${shopLink(tag)}. Every record has a "Request to buy" button that pre-fills a DM to me. Or just PM me here; I'm happy to complete everything through Reddit messages. First come, first served.
 
 **Offers:** reasonable offers welcome on bundles of ${FREE_SHIPPING_MIN}+ records (which also ship free). Singles are priced as listed.`;
 
@@ -119,17 +141,18 @@ export function heldPrices(
 function holdLines(
   hold: PostHold | undefined,
   now: number,
+  tag: PostTag,
   timeZone?: string
 ): string[] {
   if (!hold?.hold_until) return [];
   const date = holdDateText(hold.hold_until, timeZone);
   return postHoldActive(hold, now)
     ? [
-        `**Prices held through ${date}.** After that, prices may change without notice. The current price is always the one on ${SHOP_LINK}. Availability is live on the site.`,
+        `**Prices held through ${date}.** After that, prices may change without notice. The current price is always the one on ${shopLink(tag)}. Availability is live on the site.`,
         "",
       ]
     : [
-        `The price hold on this post ended ${date}. The current price for every record is the one on ${SHOP_LINK}.`,
+        `The price hold on this post ended ${date}. The current price for every record is the one on ${shopLink(tag)}.`,
         "",
       ];
 }
@@ -166,7 +189,11 @@ export const forSaleOnShop = (r: DbRecord, now: number = Date.now()) =>
 // " (2)" label suffixes.
 const fullPressing = (r: DbRecord) => cell(cleanDiscogsName(r.pressing));
 
-export function redditMarkdown(records: DbRecord[], now: number = Date.now()) {
+export function redditMarkdown(
+  records: DbRecord[],
+  now: number = Date.now(),
+  tag?: PostTag
+) {
   const list = records
     .filter((r) => offerable(r, now))
     .sort(byArtistTitle);
@@ -181,7 +208,7 @@ export function redditMarkdown(records: DbRecord[], now: number = Date.now()) {
   return [
     title,
     "",
-    `**${SELLER_INFO.pageTitle}.** Browse everything at ${SHOP_LINK}`,
+    `**${SELLER_INFO.pageTitle}.** Browse everything at ${shopLink(tag)}`,
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
@@ -189,7 +216,7 @@ export function redditMarkdown(records: DbRecord[], now: number = Date.now()) {
     "|---|---|---|---|---|---|---|",
     ...rows,
     "",
-    REDDIT_HOW_TO_BUY,
+    howToBuy(tag),
   ].join("\n");
 }
 
@@ -253,13 +280,13 @@ const weeklyCells = (r: DbRecord) =>
 
 // Square brackets in a title ("[Deluxe]") would end the link text early. A
 // record hidden since it was posted has no shop page to link to.
-const shopTitleLink = (r: DbRecord) =>
+const shopTitleLink = (r: DbRecord, tag: PostTag) =>
   r.listed
-    ? `[${cell(r.title).replace(/[\[\]]/g, "\\$&")}](${shopRecordUrl(r)})`
+    ? `[${cell(r.title).replace(/[\[\]]/g, "\\$&")}](${shopRecordUrl(r, tag)})`
     : cell(r.title);
 
-const weeklyRow = (r: DbRecord) =>
-  `| ${artistName(r)} | ${shopTitleLink(r)} | $${r.price} | ${weeklyCells(r)}`;
+const weeklyRow = (r: DbRecord, tag: PostTag) =>
+  `| ${artistName(r)} | ${shopTitleLink(r, tag)} | $${r.price} | ${weeklyCells(r)}`;
 
 const REDDIT_TABLE_HEADER = [
   "| Artist | Title | Price | Grade (M/S) | Color | Pressing |",
@@ -303,68 +330,71 @@ function weeklyTitle(list: DbRecord[], liveCount: number, market: MarketMap) {
 
 // The first line says what a click gets the reader: how much more is on the
 // shop than in this post.
-function weeklyLead(picked: number, liveCount: number) {
+function weeklyLead(picked: number, liveCount: number, tag: PostTag) {
   const more = liveCount - picked;
   return more > 0
-    ? `**${picked} ${picked === 1 ? "pick" : "picks"} below, ${more} more on my site:** ${SHOP_LINK}. Tap a title for its page.`
-    : `**Everything here is also on my site:** ${SHOP_LINK}. Tap a title for its page.`;
+    ? `**${picked} ${picked === 1 ? "pick" : "picks"} below, ${more} more on my site:** ${shopLink(tag)}. Tap a title for its page.`
+    : `**Everything here is also on my site:** ${shopLink(tag)}. Tap a title for its page.`;
 }
 
 export function redditWeeklyMarkdown(
   selected: DbRecord[],
   liveCount: number,
   market: MarketMap,
-  hold?: { until: string; now?: number; timeZone?: string }
+  hold?: { until: string; now?: number; timeZone?: string },
+  tag?: PostTag
 ) {
   const list = [...selected].sort(byArtistTitle);
   return [
     weeklyTitle(list, liveCount, market),
     "",
-    weeklyLead(list.length, liveCount),
+    weeklyLead(list.length, liveCount, tag),
     "",
     ...(hold
       ? holdLines(
           { hold_until: hold.until, retired_at: null },
           hold.now ?? Date.now(),
+          tag,
           hold.timeZone
         )
       : []),
     ...REDDIT_TABLE_HEADER,
-    ...list.map(weeklyRow),
+    ...list.map((r) => weeklyRow(r, tag)),
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
-    REDDIT_HOW_TO_BUY,
+    howToBuy(tag),
   ].join("\n");
 }
 
 // Sold records stay visible as struck-through rows with the price hidden.
-const updateRow = (r: DbRecord) =>
+const updateRow = (r: DbRecord, tag: PostTag) =>
   r.sold
     ? `| ~~${artistName(r)}~~ | ~~${cell(r.title)}~~ | **SOLD** | ${weeklyCells(r)}`
-    : weeklyRow(r);
+    : weeklyRow(r, tag);
 
 // Body-only refresh of the live weekly post (Reddit titles can't be edited,
 // so there's no title line — paste this over the existing post body). When
 // the post carries a price hold, the body keeps the promise while it runs
-// and says so once it has ended.
+// and says so once it has ended. Its links keep the post's own tag.
 export function redditUpdateMarkdown(
   posted: DbRecord[],
-  hold?: PostHold,
+  post?: PostHold & Pick<RedditPost, "tag">,
   opts: { now?: number; timeZone?: string } = {}
 ) {
+  const tag = post?.tag;
   const list = [...posted].sort(byArtistTitle);
   const openCount = list.filter((r) => !r.sold).length;
   return [
-    `**Weekly update:** ${openCount} of ${list.length} still available. Browse everything at ${SHOP_LINK}`,
+    `**Weekly update:** ${openCount} of ${list.length} still available. Browse everything at ${shopLink(tag)}`,
     "",
-    ...holdLines(hold, opts.now ?? Date.now(), opts.timeZone),
+    ...holdLines(post, opts.now ?? Date.now(), tag, opts.timeZone),
     ...REDDIT_TABLE_HEADER,
-    ...list.map(updateRow),
+    ...list.map((r) => updateRow(r, tag)),
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
-    REDDIT_HOW_TO_BUY,
+    howToBuy(tag),
   ].join("\n");
 }
 
@@ -381,6 +411,7 @@ export function redditStaleMarkdown(
   posted: DbRecord[],
   newestUrl: string
 ) {
+  const tag = post.tag;
   const list = [...posted].sort(byArtistTitle);
   // Full-catalog posts use the wide 7-column table; weekly posts and their
   // updates use the compact weekly columns — match whichever was posted.
@@ -399,17 +430,17 @@ export function redditStaleMarkdown(
           "|---|---|---|---|---|---|---|",
           ...list.map(fullRow),
         ]
-      : [...REDDIT_TABLE_HEADER, ...list.map(updateRow)];
+      : [...REDDIT_TABLE_HEADER, ...list.map((r) => updateRow(r, tag))];
   return [
     `**⚠️ This post is outdated${
       post.hold_until ? " and its prices are no longer held" : ""
-    }. See my [newest post](${newestUrl}) for current availability, or browse everything at ${SHOP_LINK}.**`,
+    }. See my [newest post](${newestUrl}) for current availability, or browse everything at ${shopLink(tag)}.**`,
     "",
     ...table,
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
-    REDDIT_HOW_TO_BUY,
+    howToBuy(tag),
   ].join("\n");
 }
 

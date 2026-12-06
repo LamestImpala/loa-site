@@ -26,7 +26,8 @@ import {
   itemName,
 } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
-import { landingReferrer } from "@/lib/track";
+import { notCounted } from "@/lib/no-track";
+import { landingCampaign, landingReferrer } from "@/lib/track";
 import { shippingPauseSentence, shippingPauseShort } from "@/lib/shipping-pause";
 import { useShippingPause } from "../shipping-pause";
 import { withFigures } from "./figures";
@@ -49,8 +50,8 @@ function trackingSessionId(): string {
 
 export function track(recordId: number, event: TrackEvent) {
   try {
-    // Set by /admin so the owner's own browsing doesn't count.
-    if (localStorage.getItem("cr_no_track")) return;
+    // The owner's own browsing doesn't count.
+    if (notCounted()) return;
     const key = `${recordId}:${event}`;
     if (event !== "buy_request") {
       if (sentEvents.has(key)) return;
@@ -70,7 +71,7 @@ const sentVisits = new Set<string>();
 // without clicking anything. `path` is under the /records namespace.
 export function trackVisit(path: string) {
   try {
-    if (localStorage.getItem("cr_no_track")) return;
+    if (notCounted()) return;
     if (sentVisits.has(path)) return;
     const first = sentVisits.size === 0;
     sentVisits.add(path);
@@ -84,6 +85,7 @@ export function trackVisit(path: string) {
       path,
       record_id: recordId,
       referrer_host: referrerHost,
+      campaign: first ? landingCampaign(location.search) : undefined,
       session_id: trackingSessionId(),
     });
   } catch {
@@ -100,7 +102,7 @@ const sentViews = new Set<string>();
 // rows, so these never inflate it.
 export function trackView(view: "full" | "crate") {
   try {
-    if (localStorage.getItem("cr_no_track")) return;
+    if (notCounted()) return;
     if (sentViews.has(view)) return;
     sentViews.add(view);
     sendTrack({

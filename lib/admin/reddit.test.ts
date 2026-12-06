@@ -18,6 +18,7 @@ import {
   holdEnd,
   postHoldActive,
   isRecentDrop,
+  newPostTag,
   pickWeekly,
   redditMarkdown,
   redditStaleMarkdown,
@@ -417,4 +418,46 @@ test("no post mentions Top Shelf, even while the shop has some", () => {
     assert.ok(!/top.shelf/i.test(md));
     assert.ok(!md.includes("Free Flow"));
   }
+});
+
+test("post tag: the local day plus four characters, safe in a link", () => {
+  assert.equal(newPostTag(new Date(2026, 11, 6, 9), () => 0), "1206-aaaa");
+  assert.equal(newPostTag(new Date(2026, 0, 2), () => 0.9999), "0102-9999");
+  for (let i = 0; i < 50; i++) assert.match(newPostTag(), /^\d{4}-[a-z2-9]{4}$/);
+});
+
+test("every shop link in a post carries its tag, and repastes keep it", () => {
+  const picks = [rec({ id: 1, artist: "Can", title: "Ege Bamyasi" })];
+  const tag = "1206-k3f9";
+  const post = {
+    id: 1,
+    kind: "weekly" as const,
+    parent_id: null,
+    title: null,
+    body: "",
+    record_ids: [1],
+    reddit_url: null,
+    retired_at: null,
+    hold_until: iso(NOW + DAY),
+    created_at: iso(NOW),
+    tag,
+  };
+  const bodies = (t: string | null) => [
+    redditMarkdown(picks, NOW, t),
+    redditWeeklyMarkdown(picks, 10, {}, { until: iso(NOW + DAY), now: NOW }, t),
+    redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW }),
+    redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW + 30 * DAY }),
+    redditStaleMarkdown({ ...post, tag: t }, picks, "https://reddit.com/new"),
+  ];
+  const campaigns = (md: string) =>
+    [...md.matchAll(/\]\(([^)]+)\)/g)]
+      .map((m) => new URL(m[1]))
+      .filter((u) => u.origin === SHOP_URL)
+      .map((u) => u.searchParams.get("utm_campaign"));
+  for (const md of bodies(tag)) {
+    assert.ok(campaigns(md).length >= 2);
+    assert.ok(campaigns(md).every((c) => c === tag), md);
+  }
+  // A post from before tags stays as it was.
+  for (const md of bodies(null)) assert.ok(!md.includes("utm_campaign"));
 });

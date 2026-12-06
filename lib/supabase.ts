@@ -343,6 +343,7 @@ export type ShopVisitRow = {
   path: string; // under /records, e.g. /records/r/118-eric-clapton-…
   record_id: number | null;
   referrer_host: string | null; // landing page only
+  campaign?: string | null; // tag of the Reddit post it came from, landing page only
   created_at: string;
 };
 
@@ -361,6 +362,9 @@ export type RedditPost = {
   // Prices in the post are promised until then (weekly posts only); the
   // hold also ends when the post is retired. See lib/admin/reddit.ts.
   hold_until?: string | null;
+  // utm_campaign on the post's shop links; null on posts copied before tags
+  // and on update repastes.
+  tag?: string | null;
   created_at: string;
 };
 

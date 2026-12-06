@@ -49,6 +49,7 @@ export async function saveTrack(
     path: hit.path,
     record_id: hit.recordId,
     referrer_host: hit.referrerHost,
+    ...(hit.campaign ? { campaign: hit.campaign } : {}),
   };
   let { error } = await db.from("shop_visits").insert(row);
   // A stale or mistyped record id fails the foreign key; keep the visit.
