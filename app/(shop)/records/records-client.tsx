@@ -110,7 +110,9 @@ export default function RecordsClient({
   const [buySheet, setBuySheet] = useState<BuySheet | null>(null);
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [view, setView] = useState<ViewOption | null>(null);
-  // Phones fold every control but the search box behind a "Filters" button.
+  // Phones fold every control but the search box behind a "Filters" button;
+  // wider screens fold condition, price, decade and the letters behind
+  // "More filters". One switch for both, so a resize keeps it.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [stuck, setStuck] = useState(false);
@@ -298,6 +300,14 @@ export default function RecordsClient({
     Number(collection !== null) +
     Number(letter !== null);
 
+  // The ones folded behind "More filters" on wider screens, for its
+  // "More filters · 2" label.
+  const moreFilters =
+    Number(grade !== "any") +
+    Number(priceBand !== "any") +
+    Number(decade !== "all") +
+    Number(letter !== null);
+
   // An explicit choice wins; otherwise the covers grid.
   const effectiveView: ViewOption = view ?? "compact";
 
@@ -372,6 +382,17 @@ export default function RecordsClient({
     if (c) setCollection(c);
     const l = params.get("letter");
     if (l && LETTERS.includes(l)) setLetter(l);
+    // A link that sets a folded filter opens "More filters", so what
+    // narrows the list is in sight. Not on phones: their summary line says
+    // so already, and the opened panel would push the covers off screen.
+    const setsFolded =
+      (cond && (GRADE_FLOORS as readonly string[]).includes(cond)) ||
+      (pr && PRICE_BANDS.some((b) => b.key === pr)) ||
+      (dec && /^\d{4}s$/.test(dec)) ||
+      (l && LETTERS.includes(l));
+    if (setsFolded && window.matchMedia("(min-width: 641px)").matches) {
+      setFiltersOpen(true);
+    }
     const m = window.location.hash.match(/^#r-(\d+)$/);
     if (m) {
       const id = Number(m[1]);
@@ -835,7 +856,7 @@ export default function RecordsClient({
       ) : null}
 
       {justIn.length > 0 ? (
-        <section className="shop-shell shop-section">
+        <section className="shop-shell shop-section shop-just-in">
           <div className="shop-section-head">
             <h2>Just in</h2>
             <span className="shop-muted">
@@ -946,54 +967,11 @@ export default function RecordsClient({
           {viewToggle()}
         </div>
 
-        <div className="shop-filter-row" role="group" aria-label="More filters">
-          <select
-            className="input"
-            aria-label="Filter by condition"
-            value={grade}
-            onChange={(e) => setGrade(e.target.value)}
-          >
-            <option value="any">Condition: Any</option>
-            {GRADE_FLOORS.map((g) => (
-              <option key={g} value={g}>
-                {g} or better
-              </option>
-            ))}
-          </select>
-          <select
-            className="input"
-            aria-label="Filter by price"
-            value={priceBand}
-            onChange={(e) => setPriceBand(e.target.value)}
-          >
-            <option value="any">Price: Any</option>
-            {PRICE_BANDS.map((b) => (
-              <option key={b.key} value={b.key}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-          {decades.length > 1 ? (
-            <select
-              className="input"
-              aria-label="Filter by pressing decade"
-              value={decade}
-              onChange={(e) => setDecade(e.target.value)}
-            >
-              <option value="all">Pressed: Any decade</option>
-              {decades.map((d) => (
-                <option key={d} value={d}>
-                  Pressed in the {d}
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </div>
-
         {/* Phones (shop.css): this row stays out while the filters are
             folded, as one line: the way into the crate, then the collections
-            as a strip to swipe along. On wider screens the wrapper vanishes
-            and the view switch above does the crate's job. */}
+            as a strip to swipe along. On wider screens the view switch above
+            does the crate's job, and the collections share their line with
+            the count and the "More filters" switch. */}
         <div className="shop-quick-row">
           <button
             type="button"
@@ -1039,41 +1017,113 @@ export default function RecordsClient({
             ))}
           </div>
         ) : null}
-        </div>
-
-        <div className="shop-letter-row">
-          <div
-            className="shop-letters"
-            role="group"
-            aria-label="Browse by artist letter"
-          >
+          <div className="shop-more-bar">
+            <span className="shop-muted">{countLabel}</span>
+            {hasFilters ? (
+              <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : null}
             <button
               type="button"
-              className="shop-letter"
-              aria-pressed={letter === null}
-              onClick={() => setLetter(null)}
+              className="btn btn-secondary shop-more-toggle"
+              aria-expanded={filtersOpen}
+              aria-controls="shop-more-filters"
+              onClick={() => setFiltersOpen((open) => !open)}
             >
-              All
+              More filters{moreFilters > 0 ? ` · ${moreFilters}` : ""}
+              <span className="shop-more-caret" aria-hidden="true" />
             </button>
-            {LETTERS.map((l) => (
+          </div>
+        </div>
+
+        {/* Wider screens: condition, price, decade and the letters, folded
+            until "More filters" opens them (phones: until "Filters" does).
+            Folding only hides them: what they are set to still applies,
+            and the switch counts it. */}
+        <div
+          id="shop-more-filters"
+          className="shop-more-panel"
+          hidden={!filtersOpen}
+        >
+          <div className="shop-filter-row" role="group" aria-label="Condition, price and pressing">
+            <select
+              className="input"
+              aria-label="Filter by condition"
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+            >
+              <option value="any">Condition: Any</option>
+              {GRADE_FLOORS.map((g) => (
+                <option key={g} value={g}>
+                  {g} or better
+                </option>
+              ))}
+            </select>
+            <select
+              className="input"
+              aria-label="Filter by price"
+              value={priceBand}
+              onChange={(e) => setPriceBand(e.target.value)}
+            >
+              <option value="any">Price: Any</option>
+              {PRICE_BANDS.map((b) => (
+                <option key={b.key} value={b.key}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+            {decades.length > 1 ? (
+              <select
+                className="input"
+                aria-label="Filter by pressing decade"
+                value={decade}
+                onChange={(e) => setDecade(e.target.value)}
+              >
+                <option value="all">Pressed: Any decade</option>
+                {decades.map((d) => (
+                  <option key={d} value={d}>
+                    Pressed in the {d}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+
+          <div className="shop-letter-row">
+            <div
+              className="shop-letters"
+              role="group"
+              aria-label="Browse by artist letter"
+            >
               <button
-                key={l}
                 type="button"
                 className="shop-letter"
-                aria-pressed={letter === l}
-                disabled={!activeLetters.has(l)}
-                onClick={() => setLetter(letter === l ? null : l)}
+                aria-pressed={letter === null}
+                onClick={() => setLetter(null)}
               >
-                {l}
+                All
               </button>
-            ))}
+              {LETTERS.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  className="shop-letter"
+                  aria-pressed={letter === l}
+                  disabled={!activeLetters.has(l)}
+                  onClick={() => setLetter(letter === l ? null : l)}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <span className="shop-muted">{countLabel}</span>
+            {hasFilters ? (
+              <button type="button" className="btn btn-ghost" onClick={clearFilters}>
+                Clear filters
+              </button>
+            ) : null}
           </div>
-          <span className="shop-muted">{countLabel}</span>
-          {hasFilters ? (
-            <button type="button" className="btn btn-ghost" onClick={clearFilters}>
-              Clear filters
-            </button>
-          ) : null}
         </div>
 
         {/* Phones, filters folded: what the list is narrowed to, and the way

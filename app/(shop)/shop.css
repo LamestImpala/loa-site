@@ -556,6 +556,57 @@ html:has(.shop) {
     text-align: left;
   }
 }
+/* Phones: the away line first, then when it ships on a line of its own
+   (shipping-pause.tsx). Under 400px that second line waits for a tap on
+   "When it ships", so the notice stays one line over the hero. */
+.shop .shop-notice-more {
+  display: none;
+}
+@media (max-width: 640px) {
+  .shop-notice-rest {
+    display: block;
+  }
+}
+@media (max-width: 399px) {
+  .shop-notice {
+    padding-block: var(--space-2);
+  }
+  .shop-notice:not(.is-open) .shop-notice-rest {
+    display: none;
+  }
+  .shop .shop-notice-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--color-accent-700);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  /* The same small chevron as "More filters". */
+  .shop .shop-notice-more::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  /* Opened, the whole sentence runs on and the switch closes it. */
+  .shop-notice.is-open .shop-notice-rest {
+    display: inline;
+  }
+  .shop .shop-notice.is-open .shop-notice-more::after {
+    transform: translateY(1px) rotate(-135deg);
+  }
+}
 
 /* Title plate: one night sky across the window. The emblem and the copy
    stand at left on the sky itself; the celestial-observatory engraving
@@ -579,8 +630,10 @@ html:has(.shop) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  /* Tall enough for the whole scene, moon to rabbit. */
-  min-height: clamp(300px, 25vw, 360px);
+  /* Tall enough for the whole scene, moon to rabbit, and no taller than
+     the copy needs: every pixel here keeps the covers off the first
+     screen. */
+  min-height: clamp(300px, 23vw, 330px);
 }
 .shop-hero-copy {
   /* Over the engraving's faded edge. */
@@ -591,7 +644,7 @@ html:has(.shop) {
   /* Stops short of the moon, which starts about two-thirds across. */
   max-width: 62%;
   /* Left edge lines up with the 1200px shell below. */
-  padding: var(--space-4) var(--space-6) var(--space-4)
+  padding: var(--space-3) var(--space-6) var(--space-3)
     max(var(--space-8), calc(50vw - 600px + var(--space-8)));
   /* The emblem stands at left with the copy stacked beside it, like a
      book-plate and its legend. */
@@ -994,6 +1047,30 @@ html:has(.shop) {
   color: var(--color-neutral-700);
 }
 
+/* "Just in" on wider screens: the heading beside its rail rather than
+   over it, a line less between the hero and the covers. */
+@media (min-width: 641px) {
+  .shop-just-in {
+    padding-bottom: var(--space-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-6);
+  }
+  .shop-just-in .shop-section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    max-width: 11.5em;
+    margin: 0;
+    /* Level with the chips, not the rail's scrollbar gutter under them. */
+    padding-bottom: var(--space-3);
+  }
+  .shop-just-in .shop-section-head .shop-muted {
+    line-height: 1.3;
+  }
+}
+
 /* — price-drop rail — */
 .shop-drops {
   display: flex;
@@ -1129,13 +1206,65 @@ html:has(.shop) {
   align-items: center;
 }
 /* Wraps the collections so phones can put the way into the crate beside
-   them (see the 640px block). Wider screens have the view switch, so here
-   the wrapper and its button step aside. */
+   them (see the 640px block). Wider screens have the view switch, so the
+   crate button steps aside there, and the collections share the line with
+   the count and "More filters". */
 .shop-quick-row {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
 }
 .shop .shop-crate-entry {
   display: none;
+}
+.shop-more-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.shop-more-bar .shop-muted {
+  white-space: nowrap;
+}
+/* Sized to the collection chips beside it, not the selects above. */
+.shop .shop-more-toggle {
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.shop .shop-more-toggle[aria-expanded="true"] {
+  border-color: var(--color-accent-300);
+  color: var(--color-accent-700);
+}
+.shop-more-caret {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 180ms ease-out;
+}
+.shop-more-toggle[aria-expanded="true"] .shop-more-caret {
+  transform: translateY(1px) rotate(-135deg);
+}
+/* Condition, price, decade and the letters: folded until opened. */
+.shop-more-panel {
+  display: grid;
+  gap: var(--space-3);
+}
+.shop-more-panel[hidden] {
+  display: none;
+}
+/* The count and "Clear filters" live in the bar above on wider screens;
+   phones keep them here, at the foot of their opened panel. */
+@media (min-width: 641px) {
+  .shop .shop-letter-row > .shop-muted,
+  .shop .shop-letter-row > .btn {
+    display: none;
+  }
 }
 .shop-letter-row {
   display: flex;
@@ -3002,11 +3131,23 @@ html:has(.shop) {
   .shop-hero-copy > .shop-hero-logo {
     display: none;
   }
-  /* Phones keep the short band so the listings stay on the first screen:
-     the story is in "About the seller" and the records are a thumb away. */
-  .shop-hero-story,
-  .shop-hero-actions {
+  /* Phones keep the band short: the story's first sentence, then the
+     button to the records (the rest of the story is in "About the
+     seller"). */
+  .shop-hero-story {
+    margin-bottom: var(--space-2);
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+  .shop-hero-story-more {
     display: none;
+  }
+  .shop-hero-actions {
+    margin-bottom: var(--space-2);
+  }
+  .shop .shop-hero-cta {
+    min-height: 44px;
+    padding: 8px 18px;
   }
   .shop-hero-copy > .shop-hero-logo + * {
     margin-bottom: 2px;
@@ -3095,8 +3236,12 @@ html:has(.shop) {
      the button fixed and the collections swiped along beside it. */
   .shop-quick-row {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .shop-more-bar {
+    display: none;
   }
   .shop .shop-crate-entry {
     display: inline-flex;
@@ -3295,7 +3440,8 @@ html:has(.shop) {
   .shop-hero-logo-zoom img,
   .shop-nav-logo,
   .shop .shop-logo-viewer-img,
-  .shop-hero-logo-badge {
+  .shop-hero-logo-badge,
+  .shop-more-caret {
     transition: none;
   }
   /* The disc still lifts out; it just doesn't turn. */
