@@ -151,7 +151,9 @@ function topCollections(list: DbRecord[], n: number) {
 // for a buyer or on a live invoice would read as available for weeks.
 // Posters and equipment never go in the r/VinylCollectors post, and nor do
 // Top Shelf records: priced to keep, they'd be read against Discogs there
-// without the shop's note explaining why.
+// without the shop's note explaining why. The post doesn't mention them
+// either: pointing at records it isn't selling reads as self promotion,
+// which the sub bans.
 export const offerable = (r: DbRecord, now: number = Date.now()) =>
   forSaleOnShop(r, now) && !r.top_shelf;
 
@@ -159,22 +161,6 @@ export const offerable = (r: DbRecord, now: number = Date.now()) =>
 // a post's "N records on the shop" count means.
 export const forSaleOnShop = (r: DbRecord, now: number = Date.now()) =>
   kindOf(r) === "record" && r.listed && !reserved(r, now);
-
-// Top Shelf records stay out of the posts, but the shop still has them. The
-// sub doesn't allow asking more than list price for anything released in the
-// last 90 days, so the post names no Top Shelf record or price: it only says
-// the tag exists, what it means, and where to look.
-export const TOP_SHELF_SHOP_URL = `${SHOP_URL}/?coll=Top+Shelf&${REDDIT_TAG}`;
-export const hasTopShelfOnShop = (records: DbRecord[], now: number = Date.now()) =>
-  records.some((r) => r.top_shelf && forSaleOnShop(r, now));
-function topShelfLines(show: boolean | undefined): string[] {
-  return show
-    ? [
-        `**Top Shelf:** some records on the site are tagged Top Shelf. They're the ones I reach for first, priced at what it would take for me to let them go rather than at market, and I'm just as happy to keep them. None of them are in this post. They're [on the site](${TOP_SHELF_SHOP_URL}) if you're curious.`,
-        "",
-      ]
-    : [];
-}
 
 // The full-catalog table keeps the whole pressing line, minus Discogs'
 // " (2)" label suffixes.
@@ -203,7 +189,6 @@ export function redditMarkdown(records: DbRecord[], now: number = Date.now()) {
     "|---|---|---|---|---|---|---|",
     ...rows,
     "",
-    ...topShelfLines(hasTopShelfOnShop(records, now)),
     REDDIT_HOW_TO_BUY,
   ].join("\n");
 }
@@ -329,8 +314,7 @@ export function redditWeeklyMarkdown(
   selected: DbRecord[],
   liveCount: number,
   market: MarketMap,
-  hold?: { until: string; now?: number; timeZone?: string },
-  opts: { topShelf?: boolean } = {}
+  hold?: { until: string; now?: number; timeZone?: string }
 ) {
   const list = [...selected].sort(byArtistTitle);
   return [
@@ -350,7 +334,6 @@ export function redditWeeklyMarkdown(
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
-    ...topShelfLines(opts.topShelf),
     REDDIT_HOW_TO_BUY,
   ].join("\n");
 }
@@ -368,7 +351,7 @@ const updateRow = (r: DbRecord) =>
 export function redditUpdateMarkdown(
   posted: DbRecord[],
   hold?: PostHold,
-  opts: { now?: number; timeZone?: string; topShelf?: boolean } = {}
+  opts: { now?: number; timeZone?: string } = {}
 ) {
   const list = [...posted].sort(byArtistTitle);
   const openCount = list.filter((r) => !r.sold).length;
@@ -381,7 +364,6 @@ export function redditUpdateMarkdown(
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
-    ...topShelfLines(opts.topShelf),
     REDDIT_HOW_TO_BUY,
   ].join("\n");
 }
