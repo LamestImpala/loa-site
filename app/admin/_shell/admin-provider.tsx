@@ -29,6 +29,9 @@ import type {
   ShopReview,
   ShopVisitRow,
 } from "@/lib/supabase";
+import { NO_TRACK } from "@/lib/no-track";
+import { REPORT_DAYS } from "@/lib/admin/reddit-report";
+import { loadPaged } from "@/lib/admin/paged";
 import { latestMarket, loadSnapshots, type MarketMap } from "@/lib/admin/market";
 import { holdActive, invoiceHold } from "@/lib/admin/records";
 import {
@@ -535,31 +538,41 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           return ok();
         }
         case "events": {
-          const res = await supabase
-            .from("record_events")
-            .select("record_id,event_type,session_id,created_at")
-            .gte(
-              "created_at",
-              new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-            )
-            .order("created_at", { ascending: false })
-            .limit(5000);
+          const since = new Date(
+            Date.now() - REPORT_DAYS * 24 * 60 * 60 * 1000
+          ).toISOString();
+          const res = await loadPaged<RecordEventRow>(
+            (from, to) =>
+              supabase
+                .from("record_events")
+                .select("record_id,event_type,session_id,created_at")
+                .gte("created_at", since)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to),
+            5000
+          );
           if (res.error) return fail("Interest history", res.error.message);
-          setEvents((res.data ?? []) as RecordEventRow[]);
+          setEvents(res.data);
           return ok();
         }
         case "visits": {
-          const res = await supabase
-            .from("shop_visits")
-            .select("session_id,path,record_id,referrer_host,created_at")
-            .gte(
-              "created_at",
-              new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-            )
-            .order("created_at", { ascending: false })
-            .limit(10000);
+          const since = new Date(
+            Date.now() - REPORT_DAYS * 24 * 60 * 60 * 1000
+          ).toISOString();
+          const res = await loadPaged<ShopVisitRow>(
+            (from, to) =>
+              supabase
+                .from("shop_visits")
+                .select("*")
+                .gte("created_at", since)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to),
+            10000
+          );
           if (res.error) return fail("Shop visits", res.error.message);
-          setVisits((res.data ?? []) as ShopVisitRow[]);
+          setVisits(res.data);
           return ok();
         }
         case "market": {
@@ -805,10 +818,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchTables]);
 
-  // Flag this browser so the owner's own shop browsing isn't tracked.
+  // Keep this browser's visits to the admin's own domain out of Vercel
+  // Analytics. The shop is another domain and can't see this flag: there
+  // the owner opens the "Don't count this browser" link (lib/no-track.ts).
   useEffect(() => {
     try {
-      localStorage.setItem("cr_no_track", "1");
+      localStorage.setItem(NO_TRACK, "1");
     } catch {}
   }, []);
 

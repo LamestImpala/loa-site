@@ -8,6 +8,7 @@ import {
   REDDIT_BODY_LIMIT,
   heldPrices,
   holdDateText,
+  newPostTag,
   holdEnd,
   forSaleOnShop,
   pickWeekly,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/admin/reddit";
 import { useAdmin, useSlice } from "../_shell/admin-provider";
 import { buttonClass, inputClass, useCopied } from "../_shell/ui";
+import { PostReport } from "./post-report";
 
 // Reddit tools: build the weekly picks post, whose prices are then held
 // for a week (lib/admin/reddit.ts), keep the active post URL, and manage
@@ -96,7 +98,8 @@ export function RedditPage() {
     body: string,
     recordIds: number[],
     parentId: number | null = null,
-    holdUntil: string | null = null
+    holdUntil: string | null = null,
+    tag: string | null = null
   ): Promise<RedditPost | null> {
     const { data, error } = await supabase
       .from("reddit_posts")
@@ -108,6 +111,8 @@ export function RedditPage() {
         parent_id: parentId,
         // Only a weekly post promises its prices.
         ...(holdUntil ? { hold_until: holdUntil } : {}),
+        // An update repaste carries its parent's tag in the links.
+        ...(tag ? { tag } : {}),
       })
       .select("*")
       .single();
@@ -172,13 +177,14 @@ export function RedditPage() {
 
   async function copyRedditTable() {
     warnIfStillLive("full");
-    const md = redditMarkdown(records);
+    const tag = newPostTag();
+    const md = redditMarkdown(records, undefined, tag);
     if (await copyText(md, "Copy the Reddit table")) {
       flash("table");
     }
     warnIfOverRedditLimit(md);
     const listedIds = records.filter((r) => offerable(r)).map((r) => r.id);
-    await archivePost("full", md.split("\n")[0], md, listedIds);
+    await archivePost("full", md.split("\n")[0], md, listedIds, null, null, tag);
   }
 
   // Seed the weekly post (see pickWeekly for the ranking rules).
@@ -209,11 +215,13 @@ export function RedditPage() {
     // The post promises these prices for a week; the archive row carries
     // the same date, which is what actually holds them.
     const holdUntil = holdEnd().toISOString();
+    const tag = newPostTag();
     const md = redditWeeklyMarkdown(
       picks,
       liveCount,
       market,
-      { until: holdUntil }
+      { until: holdUntil },
+      tag
     );
     // Earlier copies that never went up (no URL saved) — this copy
     // replaces them, so their holds shouldn't linger.
@@ -233,7 +241,8 @@ export function RedditPage() {
       md,
       picks.map((r) => r.id),
       null,
-      holdUntil
+      holdUntil,
+      tag
     );
     if (!saved) return;
     await endHold(drafts);
@@ -472,6 +481,8 @@ export function RedditPage() {
             {new Date(postedInfo.posted_at).toLocaleDateString()}.
           </p>
         ) : null}
+
+        <PostReport />
 
         <h3 className="mt-8 text-lg font-medium">Active Reddit post</h3>
         <p className="mt-1 text-sm text-neutral-400">
