@@ -2110,6 +2110,41 @@ html:has(.shop) {
 .rp-related-head a {
   font-size: 14px;
 }
+/* Small record page links get at least 24px to tap (WCAG 2.5.8) without
+   moving anything. On a link inside running text, block padding grows the
+   hit area but not the line. On a flex item (the crumbs, "See all"), a
+   matching negative margin takes the padding back out of the layout. */
+.rp-fine a,
+.rp-terms a,
+.shop-terms-list a {
+  padding-block: 5px;
+}
+.rp-crumbs a,
+.rp-related-head a,
+.shop-nav a.shop-nav-email {
+  padding-block: 4px;
+  margin-block: -4px;
+}
+/* The artist link can be as short as "U2": it also gets a 24px minimum
+   width, and the same block padding as the fine print. */
+.rp-artist a {
+  display: inline-block;
+  min-width: 24px;
+  padding-block: 3px;
+  margin-block: -3px;
+}
+/* The same for the home page's small in-page links and the collection
+   chips (the phone already gives those chips a 44px hit area). */
+.shop .shop-hero-meta a,
+.shop-buying-strip-line > a,
+.shop .shop-quote-more {
+  padding-block: 3px;
+  margin-block: -3px;
+}
+.shop .shop-chip-row button.tag {
+  min-height: 24px;
+  margin-block: -1px;
+}
 .rp-related-grid {
   list-style: none;
   margin: var(--space-2) 0 0;
