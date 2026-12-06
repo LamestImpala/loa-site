@@ -504,6 +504,10 @@ html:has(.shop) {
 .shop-footer-bottom a {
   color: inherit;
 }
+/* The contact address in the nav: a full 24px tall hit area. */
+.shop a.shop-nav-email {
+  padding-block: 3px;
+}
 
 /* Posters are portrait: show the whole print on parchment, never a square crop. */
 .kind-poster .record-cover,
@@ -2759,7 +2763,8 @@ html:has(.shop) {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--garden-art) 50% 62% / max(1000px, 100%) auto no-repeat;
+  /* Cover, so however tall the footer runs the art never ends inside it. */
+  background: var(--garden-art) 50% 62% / cover no-repeat;
   -webkit-mask-image: linear-gradient(
     to right,
     rgb(0 0 0 / 0.8) 0,
@@ -2797,16 +2802,16 @@ html:has(.shop) {
 .shop-footer a:hover {
   color: var(--color-accent-2-200);
 }
+/* About the seller and the grade cheat-sheet side by side, the grades in
+   two columns, so the two end close together instead of the story leaving
+   a tall gap beside nine grades in one narrow column. */
 .shop-footer-inner {
   max-width: 1200px;
   margin: 0 auto;
-  display: flex;
-  gap: calc(var(--space-8) + var(--space-2));
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-.shop-footer-about {
-  flex: 1 1 420px;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-6) calc(var(--space-8) + var(--space-2));
+  align-items: start;
 }
 .shop-footer-about h2 {
   font-size: 28px;
@@ -2819,21 +2824,85 @@ html:has(.shop) {
   margin: 0;
   color: var(--color-ink-muted);
 }
+.shop-footer-about p + p {
+  margin-top: var(--space-2);
+}
 .shop-footer-grades {
-  flex: 0 1 320px;
   font-size: 14.5px;
-  line-height: 1.7;
+  line-height: 1.6;
   color: var(--color-ink-muted);
 }
+/* Set level with the "About the seller" heading beside it. */
 .shop-footer-grades .head {
-  font-weight: 700;
-  margin-bottom: var(--space-2);
+  font-family: var(--font-caps);
+  font-size: 19px;
+  letter-spacing: 0.03em;
+  color: var(--color-ink-text);
+  margin: 6px 0 var(--space-3);
+}
+.shop-footer-grades-list {
+  column-count: 2;
+  column-gap: var(--space-6);
+}
+.shop-footer-grades-list > div {
+  break-inside: avoid;
+  padding-bottom: 6px;
+}
+/* Links inside a sentence are underlined: by colour alone the gold read
+   too close to the grey text around it (axe link-in-text-block). */
+.shop .shop-footer-about p a,
+.shop .shop-footer-bottom p a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* Every footer link gets at least a 24px tall hit area, without moving
+   the lines of text around it. */
+.shop .shop-footer a {
+  padding-block: 5px;
 }
 .shop-footer-bottom {
   max-width: 1200px;
   margin: var(--space-8) auto 0;
-  font-size: 13px;
-  color: color-mix(in srgb, var(--color-ink-muted) 75%, transparent);
+  padding-top: var(--space-4);
+  border-top: 1px solid
+    color-mix(in srgb, var(--color-accent-2) 35%, transparent);
+  font-size: 15px;
+  color: color-mix(in srgb, var(--color-ink-muted) 80%, transparent);
+}
+.shop-footer-bottom p {
+  margin: var(--space-1) 0 0;
+}
+/* The shop's pages, dot-separated. The dots are drawn, not links, and
+   are not read out. */
+.shop-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+}
+.shop .shop-footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-block: 0;
+}
+.shop-footer-links a + a {
+  position: relative;
+  margin-left: 22px;
+}
+.shop-footer-links a + a::before {
+  content: "·";
+  content: "·" / "";
+  position: absolute;
+  left: -14px;
+  color: color-mix(in srgb, var(--color-ink-muted) 80%, transparent);
+  pointer-events: none;
+}
+@media (max-width: 900px) {
+  .shop-footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Tablets and phones: the scene becomes a landscape strip on top; the
@@ -2984,11 +3053,17 @@ html:has(.shop) {
   .shop-footer {
     padding-inline: var(--space-4);
   }
+  /* The art sits at the top of the footer and fades out down it, so the
+     long phone footer never shows where the picture ends. */
   .shop-footer::before {
     background-size: 700px auto;
-    -webkit-mask-image: none;
-    mask-image: none;
+    background-position: 50% 0;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 220px, transparent 440px);
+    mask-image: linear-gradient(to bottom, #000 0, #000 220px, transparent 440px);
     opacity: 0.18;
+  }
+  .shop-footer-grades-list {
+    column-count: 1;
   }
   .shop .shop-hero h1 {
     font-size: clamp(22px, 6.4vw, 26px);
@@ -3470,6 +3545,70 @@ html:has(.shop) {
   margin: var(--space-4) 0 0;
   font-size: 14px;
   color: var(--color-neutral-700);
+}
+/* The heading, the terms and the button share one centred reading column
+   instead of hugging the left of a wide sheet. */
+.shop-policy-col {
+  max-width: calc(680px + 2 * var(--space-8));
+}
+@media (max-width: 640px) {
+  .shop-policy-col {
+    max-width: none;
+  }
+}
+.shop-policy-end {
+  margin: var(--space-6) 0 0;
+}
+
+/* — the 404: on the sheet itself, under the emblem — */
+.shop-lost {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: var(--space-4);
+}
+.shop img.shop-lost-emblem {
+  width: 88px;
+  height: 88px;
+  margin-bottom: var(--space-4);
+}
+/* One emblem per screen on a phone: the nav already carries it. */
+@media (max-width: 640px) {
+  .shop img.shop-lost-emblem {
+    display: none;
+  }
+}
+.shop .shop-lost h1 {
+  font-size: clamp(30px, 6vw, 42px);
+  line-height: 1.1;
+  margin: 0 0 var(--space-3);
+  color: var(--color-ink);
+}
+.shop .shop-lost-lede {
+  font-size: 17px;
+  color: var(--color-neutral-800);
+  margin: 0 0 var(--space-6);
+}
+.shop-lost-newest {
+  width: min(100%, 640px);
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-divider);
+  text-align: left;
+}
+.shop .shop-lost-newest h2 {
+  font-size: 24px;
+  text-align: center;
+  margin-bottom: var(--space-4);
+}
+.rp-related-grid.shop-lost-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.shop-lost-artist {
+  font-size: 13px;
+  color: var(--color-neutral-700);
+  line-height: 1.3;
 }
 .shop-reviews-list li:target {
   outline: 2px solid var(--color-accent);

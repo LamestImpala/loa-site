@@ -47,3 +47,10 @@ export function shopNamespacedUrl(href: string) {
       : `${SHOP_PATH_PREFIX}${url.pathname}`;
   return url.toString();
 }
+
+/**
+ * Request header proxy.ts sets on shop requests (/records paths) on hosts
+ * that are neither the shop's nor LOA's: Vercel previews and localhost.
+ * app/global-not-found.tsx reads it to draw the shop's 404 there too.
+ */
+export const SHOP_REQUEST_HEADER = "x-curiouser-shop";
