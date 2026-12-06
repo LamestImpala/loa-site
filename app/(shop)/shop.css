@@ -3935,3 +3935,63 @@ html:has(.shop) {
     font-size: 14px;
   }
 }
+
+/* — page transitions — */
+/* Moving between shop pages (page-transitions.tsx). The new page's layers
+   (sky, garden wall) fade in over the old ones, which hold until the new
+   ones are mostly in and then go. Fading the new over a still-solid old
+   page, rather than both at once, keeps the art from dimming midway where
+   the two pages match. */
+::view-transition {
+  /* Clicks during the fade reach the new page instead of the overlay. */
+  pointer-events: none;
+}
+::view-transition-new(.shop-page-in) {
+  animation: shop-page-in 200ms ease-out both;
+}
+::view-transition-old(.shop-page-out) {
+  animation: shop-page-out 200ms linear both;
+}
+@keyframes shop-page-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shop-page-out {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* A cover lifting from its catalog card into place on its page: it moves
+   and grows over the cross-fade, and the two images cross over. */
+::view-transition-group(.shop-cover) {
+  /* Above the new page's layers, which are drawn after it. */
+  z-index: 1;
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+::view-transition-image-pair(.shop-cover) {
+  filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.35));
+}
+::view-transition-old(.shop-cover),
+::view-transition-new(.shop-cover) {
+  animation-duration: 320ms;
+  /* The card cover and the page's image can differ in shape (posters are
+     3:4); both fill the moving box instead of stretching. */
+  height: 100%;
+  object-fit: cover;
+}
+/* Reduced motion: no transition at all, the plain cut from before. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  ::view-transition-old(*) {
+    display: none;
+  }
+}

@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { COVER_LIFT, CoverTransition } from "../page-transitions";
 import { PRICE_BANDS, inPriceBand, isNew, isOnHold } from "@/lib/record-info";
 import { SELLER_INFO } from "@/lib/records";
 import {
@@ -396,6 +397,7 @@ export default function ItemsClient({
           key={r.id}
           id={`r-${r.id}`}
           href={href}
+          transitionTypes={COVER_LIFT}
           className={`card elev-sm record-compact ${r.sold ? "is-sold" : ""} ${
             inBundle ? "is-selected" : ""
           } ${highlightId === r.id ? "is-highlighted" : ""}`}
@@ -403,7 +405,9 @@ export default function ItemsClient({
         >
           <span className="record-compact-cover" style={cover ? undefined : { background: tint.bg }}>
             {cover ? (
-              <Image src={cover} alt="" width={300} height={400} sizes="(min-width: 640px) 160px, 33vw" />
+              <CoverTransition id={r.id}>
+                <Image src={cover} alt="" width={300} height={400} sizes="(min-width: 640px) 160px, 33vw" />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }}>
                 {initials(r.artist)}
@@ -441,19 +445,22 @@ export default function ItemsClient({
         <div className="record-cover-wrap">
           <Link
             href={href}
+            transitionTypes={COVER_LIFT}
             className="record-cover"
             style={cover ? undefined : { background: tint.bg }}
             tabIndex={-1}
             aria-hidden="true"
           >
             {cover ? (
-              <Image
-                src={cover}
-                alt=""
-                width={600}
-                height={800}
-                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
-              />
+              <CoverTransition id={r.id}>
+                <Image
+                  src={cover}
+                  alt=""
+                  width={600}
+                  height={800}
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
+                />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }}>
                 {initials(r.artist)}
@@ -490,7 +497,7 @@ export default function ItemsClient({
 
         <div>
           <div className="record-title">
-            <Link href={href}>
+            <Link href={href} transitionTypes={COVER_LIFT}>
               {r.artist} — {r.title}
             </Link>
           </div>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { CoverTransition } from "../../page-transitions";
 import {
   FREE_SHIPPING_MIN,
   POSTER_TUBE_RATE,
@@ -58,6 +59,19 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
               onClick={() => open(active)}
               aria-label={`Enlarge photo ${active + 1} of ${photos.length}`}
             >
+              <CoverTransition id={r.id}>
+                <Image
+                  src={shown}
+                  alt={alt}
+                  width={900}
+                  height={900}
+                  sizes="(min-width: 900px) 480px, 100vw"
+                  priority
+                />
+              </CoverTransition>
+            </button>
+          ) : (
+            <CoverTransition id={r.id}>
               <Image
                 src={shown}
                 alt={alt}
@@ -66,16 +80,7 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
                 sizes="(min-width: 900px) 480px, 100vw"
                 priority
               />
-            </button>
-          ) : (
-            <Image
-              src={shown}
-              alt={alt}
-              width={900}
-              height={900}
-              sizes="(min-width: 900px) 480px, 100vw"
-              priority
-            />
+            </CoverTransition>
           )
         ) : (
           <span className="initials" style={{ color: tint.text }}>

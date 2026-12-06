@@ -1,6 +1,8 @@
 import { preload } from "react-dom";
 import { CelestialArt } from "./celestial-art";
 import { HeroLogo } from "./logo-zoom";
+import { PageLayer } from "../page-transitions";
+import { WarmBandArt } from "./warm-band-art";
 
 // The garden wall is a CSS background, which the browser only finds once
 // the stylesheet has loaded and the page is laid out. On wider screens it
@@ -27,16 +29,19 @@ function preloadGarden() {
 // carry it without a fight. Clicking it opens it full size to zoom in.
 export function ShopHero({ children }: { children: React.ReactNode }) {
   return (
-    <div className="shop-hero-band">
-      <header className="shop-hero">
-        <div className="shop-hero-copy">
-          <HeroLogo />
-          {children}
-        </div>
-        {/* Decorative scene: a single engraving, never tiled, drifting slowly. */}
-        <CelestialArt />
-      </header>
-    </div>
+    <PageLayer>
+      <div className="shop-hero-band">
+        <header className="shop-hero">
+          <div className="shop-hero-copy">
+            <HeroLogo />
+            {children}
+          </div>
+          {/* Decorative scene: a single engraving, never tiled, drifting slowly. */}
+          <CelestialArt />
+        </header>
+        <WarmBandArt />
+      </div>
+    </PageLayer>
   );
 }
 
@@ -45,7 +50,11 @@ export function ShopHero({ children }: { children: React.ReactNode }) {
 // on the home page's sky without pushing the cover and price down. Still
 // and decorative: no motion controller, just a CSS background.
 export function CelestialBand() {
-  return <div className="shop-celestial-band" aria-hidden="true" />;
+  return (
+    <PageLayer>
+      <div className="shop-celestial-band" aria-hidden="true" />
+    </PageLayer>
+  );
 }
 
 // Wraps everything below the hero: the midnight-garden wallpaper as the
@@ -53,12 +62,14 @@ export function CelestialBand() {
 export function GardenWall({ children }: { children: React.ReactNode }) {
   preloadGarden();
   return (
-    <div className="shop-garden">
-      {/* The engraving: one screen tall, pinned behind the sheet as it
-          scrolls past, so it stays in the margins all the way down (and
-          stops at the wall's bottom edge, short of the footer). */}
-      <div className="shop-garden-art" aria-hidden="true" />
-      <div className="shop-garden-sheet">{children}</div>
-    </div>
+    <PageLayer>
+      <div className="shop-garden">
+        {/* The engraving: one screen tall, pinned behind the sheet as it
+            scrolls past, so it stays in the margins all the way down (and
+            stops at the wall's bottom edge, short of the footer). */}
+        <div className="shop-garden-art" aria-hidden="true" />
+        <div className="shop-garden-sheet">{children}</div>
+      </div>
+    </PageLayer>
   );
 }
