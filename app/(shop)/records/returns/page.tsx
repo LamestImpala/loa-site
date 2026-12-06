@@ -25,14 +25,17 @@ export default function ReturnsPage() {
     <>
       <CelestialBand />
       <GardenWall>
-        <header className="shop-shell shop-reviews-head">
+        <header className="shop-shell shop-reviews-head shop-policy-col">
           <Link className="shop-reviews-back" href="/">
             ← Back to the records
           </Link>
           <h1>Returns</h1>
         </header>
 
-        <section className="shop-shell shop-policy" aria-label="Return policy">
+        <section
+          className="shop-shell shop-policy shop-policy-col"
+          aria-label="Return policy"
+        >
           <p className="shop-terms-lede">
             I grade everything myself and describe it as I find it. If
             something reaches you damaged, or it isn&rsquo;t what the listing
@@ -83,7 +86,7 @@ export default function ReturnsPage() {
             This policy covers orders shipped within the United States, which
             is everywhere the shop ships.
           </p>
-          <p className="shop-reviews-end">
+          <p className="shop-policy-end">
             <Link className="btn btn-primary" href="/">
               Browse the records
             </Link>

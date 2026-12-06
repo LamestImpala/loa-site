@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["shop.localhost"],
   // Don't advertise the framework in an X-Powered-By header.
   poweredByHeader: false,
+  experimental: {
+    // app/global-not-found.tsx: an address that matches no page gets a
+    // server-rendered 404 (the shop's own, on the shop's host).
+    globalNotFound: true,
+  },
   // Security headers (lib/security-headers.ts): the basic set on every
   // response, and the content security policy on everything except /admin
   // and /pickem, where proxy.ts sends one with a per-request nonce instead.
