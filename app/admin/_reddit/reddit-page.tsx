@@ -14,7 +14,6 @@ import {
   postHoldActive,
   offerable,
   redditMarkdown,
-  hasTopShelfOnShop,
   redditStaleMarkdown,
   redditUpdateMarkdown,
   redditWeeklyMarkdown,
@@ -214,8 +213,7 @@ export function RedditPage() {
       picks,
       liveCount,
       market,
-      { until: holdUntil },
-      { topShelf: hasTopShelfOnShop(records) }
+      { until: holdUntil }
     );
     // Earlier copies that never went up (no URL saved) — this copy
     // replaces them, so their holds shouldn't linger.
@@ -283,9 +281,7 @@ export function RedditPage() {
         (p) =>
           [...p.record_ids].sort((a, b) => a - b).join(",") === idsKey
       ) ?? null;
-    const md = redditUpdateMarkdown(posted, parent ?? undefined, {
-      topShelf: hasTopShelfOnShop(records),
-    });
+    const md = redditUpdateMarkdown(posted, parent ?? undefined);
     if (await copyText(md, "Copy the post update")) {
       flash("update");
     }
@@ -327,9 +323,7 @@ export function RedditPage() {
   async function copyArchivedUpdateBody(post: RedditPost) {
     const posted = resolvePostedRecords(post.record_ids);
     if (posted.length === 0) return;
-    const md = redditUpdateMarkdown(posted, post, {
-      topShelf: hasTopShelfOnShop(records),
-    });
+    const md = redditUpdateMarkdown(posted, post);
     if (await copyText(md, "Copy the update body")) {
       flash(`update-${post.id}`);
     }
