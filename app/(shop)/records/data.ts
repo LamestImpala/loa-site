@@ -14,6 +14,12 @@ export const LIST_COLUMNS =
 // disc_formats the colour of the record itself.
 export const PAGE_COLUMNS = `${LIST_COLUMNS}, tracklist, country, barcode, styles, disc_formats`;
 
+// The rest of the shelf, as an item page needs it: "More from the shelves"
+// (which matches on styles) and the bundle. Not PAGE_COLUMNS: every
+// tracklist in the shop is most of that query's weight, and the bundle
+// candidates go to the browser in the page.
+export const POOL_COLUMNS = `${LIST_COLUMNS}, styles`;
+
 // Everything listed, of every kind, in one query — deduped per request so
 // a page's generateMetadata and the page itself share it. The bundle
 // (shop-ui.tsx useBundle) needs the full pool: a poster added on
@@ -25,6 +31,17 @@ export const getListedItems = cache(async (columns: string = LIST_COLUMNS) => {
     .eq("listed", true)
     .order("artist");
   return { items: (data ?? []) as unknown as DbRecord[], error };
+});
+
+// One listed item with everything its own page shows, or null.
+export const getListedItem = cache(async (id: number) => {
+  const { data } = await createServerSupabase()
+    .from("records")
+    .select(PAGE_COLUMNS)
+    .eq("listed", true)
+    .eq("id", id)
+    .maybeSingle();
+  return (data ?? null) as unknown as DbRecord | null;
 });
 
 // Records only: the catalog grid, the sitemap, "More from the shelves".
