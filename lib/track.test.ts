@@ -1,7 +1,7 @@
 // node --test lib/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseTrackBody } from "./track.ts";
+import { landingReferrer, parseTrackBody } from "./track.ts";
 
 const SID = "3f2b8c1e-5d47-4a9b-8e21-0c6d9f7a1b23";
 
@@ -113,4 +113,17 @@ test("visit: anything else is refused", () => {
     { ...ok, referrer_host: "" },
   ];
   for (const body of bad) assert.equal(parseTrackBody(body), null, JSON.stringify(body));
+});
+
+test("landing referrer: a Reddit post's tag wins, then the referring site", () => {
+  const own = "curiouserrecords.com";
+  // The Reddit app sends no referrer, so the tag is all there is.
+  assert.equal(landingReferrer("?utm_source=reddit", "", own), "reddit.com");
+  assert.equal(landingReferrer("?coll=Top+Shelf&utm_source=Reddit", "https://old.reddit.com/", own), "reddit.com");
+  // A tag nobody here writes is ignored rather than stored.
+  assert.equal(landingReferrer("?utm_source=spam", "", own), undefined);
+  assert.equal(landingReferrer("?utm_source=spam", "https://www.google.com/", own), "www.google.com");
+  assert.equal(landingReferrer("", "https://m.facebook.com/x", own), "m.facebook.com");
+  assert.equal(landingReferrer("", `https://${own}/r/1`, own), undefined);
+  assert.equal(landingReferrer("", "", own), undefined);
 });

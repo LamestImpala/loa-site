@@ -26,6 +26,7 @@ import {
   itemName,
 } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
+import { landingReferrer } from "@/lib/track";
 import { shippingPauseSentence, shippingPauseShort } from "@/lib/shipping-pause";
 import { useShippingPause } from "../shipping-pause";
 import { withFigures } from "./figures";
@@ -75,11 +76,9 @@ export function trackVisit(path: string) {
     sentVisits.add(path);
     const recordId = Number(/^\/records\/[rpe]\/(\d+)/.exec(path)?.[1]) || undefined;
     // Only the session's landing page carries where it came from.
-    let referrerHost: string | undefined;
-    if (first && document.referrer) {
-      const host = new URL(document.referrer).hostname;
-      if (host !== location.hostname) referrerHost = host;
-    }
+    const referrerHost = first
+      ? landingReferrer(location.search, document.referrer, location.hostname)
+      : undefined;
     sendTrack({
       event: "visit",
       path,
