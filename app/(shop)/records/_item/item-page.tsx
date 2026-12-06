@@ -31,6 +31,7 @@ import { discColourLines, discFill, type DiscColor } from "@/lib/disc-style";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
 import {
   POOL_COLUMNS,
+  discCountsFor,
   getDiscColors,
   getListedItem,
   getListedItems,
@@ -377,6 +378,11 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
             },
           ];
         })();
+  // "2×LP" on the related covers, the same tag the catalog's carry.
+  const relatedDiscs =
+    actualKind === "record"
+      ? await discCountsFor([...new Set(related.flatMap((g) => g.records.map((x) => x.id)))])
+      : {};
   const d = r.details ?? {};
   const year = posterYear(r);
   const shipping =
@@ -627,6 +633,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                   const cover = coverOf(x);
                   // The pressing year tells two copies of one album apart.
                   const year = kindOf(x) === "record" ? splitPressing(x.pressing).year : null;
+                  const count = x.sold ? undefined : relatedDiscs[x.id];
                   return (
                     <li key={x.id}>
                       <Link href={itemPath(x)} className="rp-related-card">
@@ -640,6 +647,11 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                               sizes="(min-width: 900px) 180px, 45vw"
                             />
                           ) : null}
+                          {count ? (
+                            <span className="tag record-disc-count" aria-hidden="true">
+                              {count}
+                            </span>
+                          ) : null}
                         </span>
                         <span className="rp-related-title">
                           <StackedName artist={cleanDiscogsName(x.artist)} title={x.title} />
@@ -649,6 +661,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                           <span>
                             {year ? `${year} · ` : ""}
                             {itemSpecShort(x)}
+                            {count ? <span className="visually-hidden">, {count}</span> : null}
                           </span>
                         </span>
                       </Link>

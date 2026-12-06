@@ -2377,6 +2377,7 @@ html:has(.shop) {
   text-decoration: none;
 }
 .rp-related-cover {
+  position: relative;
   display: block;
   aspect-ratio: 1;
   overflow: hidden;
@@ -2392,6 +2393,12 @@ html:has(.shop) {
 }
 .rp-related-card:hover .rp-related-cover img {
   transform: scale(1.03);
+}
+/* "2×LP", in the corner the Covers view keeps it. */
+.rp-related-cover .record-disc-count {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
 }
 .rp-related-title {
   font-size: 14px;

@@ -122,11 +122,17 @@ export const getDiscStyles = cache(async (): Promise<Record<number, DiscStyle>> 
 // tag on the catalog covers and the crate. From Discogs' vinyl entries, or
 // the side letters where Discogs hasn't been asked yet (lib/disc-count.ts).
 // Its own query, and empty on any error, so the catalog still loads.
-export const getDiscCounts = cache(async (): Promise<Record<number, string>> => {
-  const { data, error } = await createServerSupabase()
+export const getDiscCounts = cache(() => discCountsFor());
+
+// The same for a handful of records: an item page's "More from the shelves"
+// asks for the covers it shows, not every tracklist in the shop.
+export async function discCountsFor(ids?: number[]): Promise<Record<number, string>> {
+  if (ids?.length === 0) return {};
+  const listed = createServerSupabase()
     .from("records")
     .select("id, kind, disc_formats, tracklist")
     .eq("listed", true);
+  const { data, error } = await (ids ? listed.in("id", ids) : listed);
   if (error || !data) return {};
   const counts: Record<number, string> = {};
   for (const row of data as unknown as {
@@ -140,7 +146,7 @@ export const getDiscCounts = cache(async (): Promise<Record<number, string>> => 
     if (count) counts[row.id] = count.label;
   }
   return counts;
-});
+}
 
 export const getRedditPostUrl = cache(async () => {
   const { data } = await createServerSupabase()
