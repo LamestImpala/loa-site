@@ -1761,6 +1761,43 @@ html:has(.shop) {
   background: color-mix(in srgb, var(--color-ink) 82%, transparent);
   color: var(--color-ink-text);
 }
+/* How many discs are in the sleeve ("LP", "2×LP", "2×LP + 7″"). Dark on
+   any sleeve like the photo badge; Covers view keeps it in the top-right
+   corner (status top-left, photo bottom-left, add button bottom-right),
+   Cards view bottom-left (New arrival has the top-right). */
+.shop .record-disc-count {
+  /* Caslon's lining figures, like the prices: IM Fell's old-style "2"
+     sits lower-case small beside "LP". */
+  font-family: var(--font-figures);
+  font-size: 12px;
+  padding: 2px 7px;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--color-ink) 82%, transparent);
+  color: var(--color-ink-text);
+}
+.record-cover-tags {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 3px 4px;
+  pointer-events: none;
+}
+.record-cover-tags .record-mini-badge {
+  position: static;
+}
+.record-cover-tags .record-disc-count {
+  margin-left: auto;
+}
+.record-badge-bl {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+}
 .record-compact-title {
   font-size: 13.5px;
   line-height: 1.3;

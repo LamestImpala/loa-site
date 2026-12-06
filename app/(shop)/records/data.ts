@@ -1,9 +1,10 @@
 import { cache } from "react";
-import { createServerSupabase, type DbRecord, type ItemKind } from "@/lib/supabase";
+import { createServerSupabase, type DbRecord, type ItemKind, type Track } from "@/lib/supabase";
 import { toReviewQuotes, toReviewSummary } from "@/lib/review";
 import { isRecord, kindOf } from "@/lib/items";
 import { fetchShippingPause } from "@/lib/shipping-pause";
 import { discStyle, type DiscFormat, type DiscStyle } from "@/lib/disc-style";
+import { discCount } from "@/lib/disc-count";
 
 // Columns the catalog grid needs. Every column named here must be granted to
 // anon (see the records_anon_column_grants migrations) or the query fails.
@@ -115,6 +116,30 @@ export const getDiscStyles = cache(async (): Promise<Record<number, DiscStyle>> 
     if (style) styles[Number(id)] = style;
   }
   return styles;
+});
+
+// How many discs each listed record is ("LP", "2×LP", "2×LP + 7″"), for the
+// tag on the catalog covers and the crate. From Discogs' vinyl entries, or
+// the side letters where Discogs hasn't been asked yet (lib/disc-count.ts).
+// Its own query, and empty on any error, so the catalog still loads.
+export const getDiscCounts = cache(async (): Promise<Record<number, string>> => {
+  const { data, error } = await createServerSupabase()
+    .from("records")
+    .select("id, kind, disc_formats, tracklist")
+    .eq("listed", true);
+  if (error || !data) return {};
+  const counts: Record<number, string> = {};
+  for (const row of data as unknown as {
+    id: number;
+    kind: ItemKind | null;
+    disc_formats: DiscFormat[] | null;
+    tracklist: Track[] | null;
+  }[]) {
+    if (!isRecord(row)) continue;
+    const count = discCount(row.disc_formats, row.tracklist);
+    if (count) counts[row.id] = count.label;
+  }
+  return counts;
 });
 
 export const getRedditPostUrl = cache(async () => {

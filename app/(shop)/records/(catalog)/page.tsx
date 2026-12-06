@@ -6,6 +6,7 @@ import { isReduced, trackRecordLine } from "@/lib/record-info";
 import Link from "next/link";
 import { ratingLine, stars, type ReviewSummary } from "@/lib/review";
 import {
+  getDiscCounts,
   getDiscStyles,
   getListedItems,
   getListedRecords,
@@ -85,6 +86,7 @@ export default async function RecordsPage() {
     stats,
     reviews,
     discStyles,
+    discCounts,
     topShelfIds,
   ] = await Promise.all([
     getListedRecords(),
@@ -93,6 +95,7 @@ export default async function RecordsPage() {
     getShopStats(),
     getReviewSummary(),
     getDiscStyles(),
+    getDiscCounts(),
     getTopShelfIds(),
   ]);
   const topShelf = new Set(topShelfIds);
@@ -159,6 +162,7 @@ export default async function RecordsPage() {
           <RecordsClient
             records={records}
             discStyles={discStyles}
+            discCounts={discCounts}
             bundlePool={all}
             redditPostUrl={redditPostUrl}
           />
