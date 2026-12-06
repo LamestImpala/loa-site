@@ -811,6 +811,19 @@ html:has(.shop) {
 }
 .shop-hero h1 em {
   color: var(--color-accent-2-300);
+  /* Fell's italic isn't preloaded (layout.tsx), so on a first visit this
+     can paint in a stand-in before it arrives. The stock stand-in is a
+     slanted Times about a fifth wider, so the headline lost a line when
+     Fell came in (a layout shift). This one is Times' own italic scaled
+     to Fell italic's width. The family name is next/font's. */
+  font-family: "IM Fell English", "IM Fell English Italic Fallback",
+    var(--font-heading);
+}
+@font-face {
+  font-family: "IM Fell English Italic Fallback";
+  font-style: italic;
+  src: local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT");
+  size-adjust: 84%;
 }
 /* The seller in two sentences, from "About the seller" in the footer. */
 .shop-hero-story {
@@ -2585,6 +2598,26 @@ html:has(.shop) {
 }
 
 /* — the garden wall — */
+/* The garden and celestial-strip art: WebP for every browser, AVIF (about
+   half the bytes) where image-set() can pick it. Phones get small cuts:
+   the wall is a thin band above an edge-to-edge sheet there and the strip
+   is 40px tall. The footer draws the same garden file, so a page downloads it
+   once. GardenWall preloads the wide AVIF (shop-hero.tsx): keep its path
+   and the 640px break in step with it. */
+.shop {
+  --garden-art: url("/images/brand/garden-indigo-1536.webp");
+  --garden-art-avif: url("/images/brand/garden-indigo-1536.avif");
+  --band-art: url("/images/brand/celestial-1536.webp");
+  --band-art-avif: url("/images/brand/celestial-1536.avif");
+}
+@media (max-width: 640px) {
+  .shop {
+    --garden-art: url("/images/brand/garden-indigo-640.webp");
+    --garden-art-avif: url("/images/brand/garden-indigo-640.avif");
+    --band-art: url("/images/brand/celestial-800.webp");
+    --band-art-avif: url("/images/brand/celestial-800.avif");
+  }
+}
 /* Everything below the hero hangs on the midnight-garden engraving as an
    ivory sheet. The art is one scene, not a tile: a single screen-tall layer
    (.shop-garden-art) that is pinned to the viewport while the sheet scrolls
@@ -2600,7 +2633,6 @@ html:has(.shop) {
   --garden-gap-top: clamp(24px, 2.8vw, 44px);
   --garden-gap-bottom: clamp(24px, 2.8vw, 44px);
   --garden-gutter: clamp(0px, 4vw, 120px);
-  --garden-art: url("/images/brand/garden-indigo-1536.webp");
   --garden-art-width: 1536px;
   position: relative;
   isolation: isolate;
@@ -2692,8 +2724,7 @@ html:has(.shop) {
   inset: 0 0 7px;
   /* Scaled to the window's width; the slice runs through the armillary's
      gold rings and the record held inside them. */
-  background: url("/images/brand/celestial-1536.webp") 50% var(--band-y, 30%) /
-    cover no-repeat;
+  background: var(--band-art) 50% var(--band-y, 30%) / cover no-repeat;
 }
 .shop-celestial-band::after {
   content: "";
@@ -2710,9 +2741,6 @@ html:has(.shop) {
 @media (max-width: 640px) {
   .shop-celestial-band {
     --band-height: 40px;
-  }
-  .shop-celestial-band::before {
-    background-image: url("/images/brand/celestial-960.webp");
   }
 }
 
@@ -2731,8 +2759,7 @@ html:has(.shop) {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("/images/brand/garden-indigo-1000.webp") 50% 62% / max(1000px, 100%)
-    auto no-repeat;
+  background: var(--garden-art) 50% 62% / max(1000px, 100%) auto no-repeat;
   -webkit-mask-image: linear-gradient(
     to right,
     rgb(0 0 0 / 0.8) 0,
@@ -2747,6 +2774,22 @@ html:has(.shop) {
     rgb(0 0 0 / 0.1) min(93%, calc(50% + 570px)),
     rgb(0 0 0 / 0.8) 100%
   );
+}
+/* After the art's own rules: their background shorthands reset the image. */
+@supports (background-image: image-set(url("a.avif") type("image/avif"))) {
+  .shop-garden-art::before,
+  .shop-footer::before {
+    background-image: image-set(
+      var(--garden-art-avif) type("image/avif"),
+      var(--garden-art) type("image/webp")
+    );
+  }
+  .shop-celestial-band::before {
+    background-image: image-set(
+      var(--band-art-avif) type("image/avif"),
+      var(--band-art) type("image/webp")
+    );
+  }
 }
 .shop-footer a {
   color: var(--color-accent-2-300);
@@ -2861,8 +2904,15 @@ html:has(.shop) {
     --garden-gap-top: 14px;
     --garden-gap-bottom: 0px;
     --garden-gutter: 0px;
-    --garden-art: url("/images/brand/garden-indigo-1000.webp");
     --garden-art-width: 900px;
+  }
+  /* Only that band shows: the sheet covers the rest of the wall edge to
+     edge. So the art layer is the band's height, not a pinned screen,
+     which saves painting a screen of art no one sees (and kept the hidden
+     garden as the phone's Largest Contentful Paint, seconds in). The art
+     keeps its size and top edge, so the band looks the same. */
+  .shop-garden-art::before {
+    height: calc(var(--garden-gap-top) + 50px);
   }
   .shop-garden-sheet {
     padding-top: var(--space-4);

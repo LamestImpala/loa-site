@@ -20,6 +20,9 @@ const nextConfig: NextConfig = {
     return configHeaderRules({ dev });
   },
   images: {
+    // AVIF first: about a third smaller than WebP for the covers and the
+    // hero engraving, which matters on a slow phone. WebP for the rest.
+    formats: ["image/avif", "image/webp"],
     // The optimizer fetches whatever these patterns allow, so each one names
     // an exact host, no port and no query string. A field left out means
     // "anything" (see remotePatterns in the next/image docs).
