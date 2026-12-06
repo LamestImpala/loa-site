@@ -315,23 +315,6 @@ const DISC_PARS = `
     }
     return s;
   }
-  // Scattered blobs of varied size on a unit grid. wrap > 0 repeats the grid
-  // every wrap cells up, so a ring of blobs closes without a seam.
-  float splat(vec2 g, float seed, float wrap) {
-    vec2 i = floor(g);
-    float m = 0.0;
-    for (int y = -1; y <= 1; y++) {
-      for (int x = -1; x <= 1; x++) {
-        vec2 c = i + vec2(float(x), float(y));
-        vec2 k = wrap > 0.0 ? vec2(c.x, mod(c.y, wrap)) : c;
-        float r = h21(k + seed);
-        vec2 o = vec2(h21(k + seed + 1.3), h21(k + seed + 2.7));
-        float rad = 0.1 + 0.34 * r * r;
-        m = max(m, smoothstep(rad, rad * 0.78, length(g - (c + o))) * step(0.42, r));
-      }
-    }
-    return m;
-  }
   // Value noise that repeats every per cells across, so a pattern laid round
   // the disc in angle closes without a seam.
   float wnoise(vec2 p, float per) {
@@ -369,6 +352,31 @@ const DISC_PARS = `
     float ring = smoothstep(2.85, 2.25, r);
     return vec2(smoothstep(0.29, 0.48, blot), max(smoothstep(edge - 0.03, edge + 0.06, streak), ring * 0.92));
   }
+  // A splatter pressed out into streaky fans (inkSplatter() in
+  // lib/disc-paint.ts). inks: how many of B and C are ink (uParts).
+  vec2 inkSplatter(float u, float r, float seed, int count, float inks) {
+    float w = u + 0.035 * (wfbm(vec2(u * 6.0, r * 0.3 + seed), 6.0) - 0.5);
+    float fibre = 0.65 * wfbm(vec2(w * 90.0, r * 0.05 + seed * 0.7), 90.0)
+      + 0.35 * wfbm(vec2(w * 220.0, r * 0.35 + seed + 4.2), 220.0);
+    float rag = 0.07 * (wfbm(vec2(w * 24.0, r * 0.22 + seed + 6.1), 24.0) - 0.5) - 0.07 * (fibre - 0.5);
+    float grow = 0.55 + 0.45 * (r / 5.6);
+    float fan = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float at = fract(h21(vec2(seed, 0.5)) + fk / 3.0 + 0.16 * (h21(vec2(seed + fk, 2.5)) - 0.5));
+      float spread = (0.06 + 0.06 * h21(vec2(seed + fk, 4.5))) * grow;
+      float d = abs(fract(w - at + 0.5) - 0.5) + rag;
+      fan = max(fan, smoothstep(spread, spread * 0.3, d));
+    }
+    float tone = 0.55 + 0.45 * smoothstep(0.3, 0.7, wfbm(vec2(w * 24.0, r * 0.4 + seed + 8.8), 24.0));
+    float streak = smoothstep(0.42, 0.56, fibre);
+    float stray = smoothstep(0.66, 0.74, fibre) * smoothstep(0.55, 0.65, wfbm(vec2(w * 7.0, r * 0.3 + seed + 3.3), 7.0)) * 0.6;
+    float ink = clamp((fan * (0.28 + 0.72 * streak) + stray) * tone, 0.0, 1.0);
+    if (count < 3) return vec2(ink, 0.0);
+    if (inks < 1.5) return vec2(fan * 0.95, clamp((streak * fan + stray) * tone, 0.0, 1.0));
+    float other = smoothstep(0.5, 0.62, wfbm(vec2(w * 60.0, r * 0.07 + seed + 12.4), 60.0));
+    return vec2(ink, clamp(fan * other * (0.4 + 0.6 * streak) * 0.9, 0.0, 1.0));
+  }
   vec4 discPattern(vec2 P, float r) {
     float ang = atan(P.y, P.x);
     vec4 A = uCol[0];
@@ -381,10 +389,8 @@ const DISC_PARS = `
       base = mix(A, B, smoothstep(0.4, 0.6, w));
       if (uCount > 2) base = mix(base, C, smoothstep(0.56, 0.7, fbm(q * 1.6 + 9.0)));
     } else if (uMode == 2) {
-      // 28 cells round the ring (4.456 a radian), so it meets itself.
-      float m = max(splat(P * 0.95 + uSeed, 1.0, 0.0), splat(vec2(r * 1.25, ang * 4.456338) + uSeed, 5.0, 28.0));
-      base = mix(A, B, m);
-      if (uCount > 2) base = mix(base, C, splat(P * 1.3 - uSeed, 9.0, 0.0));
+      vec2 sp = inkSplatter(ang / 6.28318 + 0.5, r, uSeed, uCount, uParts);
+      base = mix(mix(A, B, sp.x), C, sp.y);
     } else if (uMode == 3) {
       // Split across the middle, so both halves show on the part that slides out.
       base = mix(B, A, smoothstep(-0.04, 0.04, P.y + P.x * 0.12));
@@ -1082,7 +1088,7 @@ export function createCrateScene(
       uCol: { value: cols },
       uCount: { value: style.colors.length },
       uMode: { value: DISC_MODES[style.mode] ?? 0 },
-      uParts: { value: style.parts ?? 8 },
+      uParts: { value: style.parts ?? (style.mode === "splatter" ? 1 : 8) },
       uSeed: { value: discSeed(item.id) },
       uSpin: { value: 0 },
     };

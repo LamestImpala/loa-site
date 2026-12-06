@@ -84,6 +84,16 @@ test("splatter keeps its colour list together across commas", () => {
   assert.deepEqual(hexes("Red Splatter"), ["#0c0d12", "#c41e25"]);
 });
 
+test("a splatter knows which of its colours are ink", () => {
+  // Gold and white are the disc, red is the ink.
+  assert.equal(discStyle(vinyl("Gold & White w/ Red Splatter"))?.parts, 1);
+  // Clear is the disc, red and orange are both ink.
+  assert.equal(discStyle(vinyl("Clear With Red/Orange Splatter"))?.parts, 2);
+  assert.equal(discStyle(vinyl("Blue / Yellow / Black Splatter"))?.parts, 1);
+  // Two colours: the second is the ink, nothing to decide.
+  assert.equal(discStyle(vinyl("White w/ Red Splatter"))?.parts, undefined);
+});
+
 test("split, colour-in-colour and wedges", () => {
   assert.equal(discStyle(vinyl("Black & White Split", "2"))?.mode, "split");
   const inner = discStyle(vinyl("Colour-In-Colour Blue And Red"));
@@ -192,8 +202,8 @@ test("the peeking disc roughs in the pressing's pattern", () => {
   const face = (text: string) => discFace(discStyle(vinyl(text))!);
   assert.match(face("Red"), /^rgb\(/);
   assert.match(face("Red Marble"), /^conic-gradient\(from 40deg/);
-  // Splatter: flecks over the base colour, which comes last.
-  assert.match(face("Clear With Red Splatter"), /^radial-gradient\(circle at .*, rgb\([^)]+\)$/);
+  // Splatter: fans of streaks over the base colour, which comes last.
+  assert.match(face("Clear With Red Splatter"), /^conic-gradient\(transparent .*\), rgb\([^)]+\)$/);
   assert.match(face("Blue In Red"), /^radial-gradient\(circle, /);
   // …and with a splatter, a dark ring, streaks, then the two colours.
   assert.match(

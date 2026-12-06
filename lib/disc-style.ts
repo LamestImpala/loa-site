@@ -25,7 +25,7 @@ export type DiscStyle = {
   mode: DiscMode;
   colors: DiscColor[]; // 1–3; empty for a picture disc
   label: string; // Discogs' own wording, shown to the buyer
-  parts?: number; // wedges only: how many
+  parts?: number; // wedges: how many; splatter: how many colours are ink (1 or 2)
 };
 
 // The lines records.disc_formats stores, from a Discogs /releases/:id
@@ -212,6 +212,12 @@ function parsePart(raw: string, qty: number): DiscStyle | null {
 
   const style: DiscStyle = { mode, colors: colors.slice(0, 3), label: shortLabel(raw) };
   if (mode === "wedges") style.parts = /\bquad\b/.test(text) ? 4 : 8;
+  // "Clear With Red/Orange Splatter": one colour before "with", so both of
+  // the others are ink. "Gold & White w/ Red Splatter" keeps one ink.
+  if (mode === "splatter" && style.colors.length === 3) {
+    const at = text.search(/\b(with|w\/)/);
+    style.parts = at > 0 && coloursIn(text.slice(0, at)).length === 1 ? 2 : 1;
+  }
   return style;
 }
 
@@ -340,12 +346,8 @@ export function discFill(colors: DiscColor[]): string {
   return colors.length === 1 ? rgb(colors[0]) : slices(colors);
 }
 
-// Where the flecks of a splatter land, as % of the disc: fixed, so a disc
-// looks the same on every visit.
-const FLECKS = [
-  [22, 30, 7], [68, 18, 5], [80, 55, 8], [35, 72, 6], [58, 84, 5],
-  [14, 58, 4], [48, 12, 4], [86, 32, 3], [30, 48, 3], [66, 66, 4],
-];
+// Where a splatter's three fans of ink sit, in degrees round the disc.
+const FANS = [20, 140, 255];
 
 // The same, with the pressing's pattern roughed in, for the disc that peeks
 // out of a cover in the catalog (app/(shop)/records/disc-peek.tsx). A flat
@@ -373,11 +375,16 @@ export function discFace(style: DiscStyle): string {
       return `conic-gradient(from 40deg, ${loop.join(", ")})`;
     }
     case "splatter": {
-      const flecks = FLECKS.map(([x, y, r], k) => {
-        const c = rgb(colors[1 + (k % (colors.length - 1))]);
-        return `radial-gradient(circle at ${x}% ${y}%, ${c} 0 ${r}%, transparent ${r + 0.6}%)`;
-      });
-      return `${flecks.join(", ")}, ${rgb(colors[0])}`;
+      // Three fans of thin streaks over the base colour.
+      const [a, b, c] = colors.map(rgb);
+      const streak = c ?? b;
+      const stops = FANS.flatMap((at) =>
+        Array.from({ length: 9 }, (_, k) => {
+          const from = at - 20 + k * 4.5;
+          return `transparent ${from}deg, ${k % 2 ? streak : b} ${from + 1}deg ${from + 3}deg, transparent ${from + 4}deg`;
+        })
+      );
+      return `conic-gradient(${stops.join(", ")}), ${a}`;
     }
     case "stripes": {
       const step = 100 / (colors.length * 3);

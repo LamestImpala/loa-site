@@ -124,3 +124,13 @@ test("a disc with no colours paints nothing", () => {
   const px = discPixels({ mode: "picture", colors: [], label: "Picture disc" }, 1, SIZE);
   assert.ok(px.every((v) => v === 0));
 });
+
+test("a splatter's ink shows on every disc, in streaky fans not all over", () => {
+  const ink = style("splatter", "#1f55b8", "#c41e25");
+  const all = share(discPixels(style("solid", "#c41e25"), 1, SIZE), () => true);
+  for (const seed of [1, 7, 13, 22, 31, 39]) {
+    // Base blue has almost no red in it; any red at all is ink.
+    const red = share(discPixels(ink, seed, SIZE), (p) => p.r > 60) / all;
+    assert.ok(red > 0.12 && red < 0.6, `seed ${seed}: ${red.toFixed(2)} of the disc is ink`);
+  }
+});
