@@ -29,8 +29,9 @@ import {
 import { discColourLines, discFill, type DiscColor } from "@/lib/disc-style";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
 import {
-  PAGE_COLUMNS,
+  POOL_COLUMNS,
   getDiscColors,
+  getListedItem,
   getListedItems,
   getRedditPostUrl,
   getShopStats,
@@ -54,11 +55,27 @@ const SITE = "https://curiouserrecords.com";
 // Where each kind's list lives and what to call it in links.
 const LIST_PATH: Record<ItemKind, string> = { record: "/", poster: "/posters", gear: "/equipment" };
 
+// The item itself in full, and the rest of the shelf in the lighter
+// POOL_COLUMNS shape, fetched side by side.
 export async function loadItem(slug: string) {
   const id = idFromSlug(slug);
   if (id == null) return { item: null, items: [] as DbRecord[] };
-  const { items } = await getListedItems(PAGE_COLUMNS);
-  return { item: items.find((r) => r.id === id) ?? null, items };
+  const [item, { items }] = await Promise.all([getListedItem(id), getListedItems(POOL_COLUMNS)]);
+  return { item, items };
+}
+
+// What the bundle (BundleBar, BuyDialog and the request message) reads of
+// each item. The candidates are every unsold item in the shop and go to
+// the browser in the page, so nothing else rides along.
+const BUNDLE_FIELDS = [
+  "id", "kind", "artist", "title", "pressing", "media", "sleeve",
+  "condition", "details", "price", "sold", "hold_until",
+] as const satisfies readonly (keyof DbRecord)[];
+
+function forBundle(r: DbRecord): DbRecord {
+  const out: Partial<DbRecord> = {};
+  for (const k of BUNDLE_FIELDS) (out as Record<string, unknown>)[k] = r[k];
+  return out as DbRecord;
 }
 
 function coverOf(r: DbRecord) {
@@ -319,7 +336,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
   const actualKind = kindOf(r);
 
   const records = items.filter((x) => kindOf(x) === "record");
-  const bundleCandidates = items.filter((x) => !x.sold);
+  const bundleCandidates = items.filter((x) => !x.sold).map(forBundle);
   const listPath = LIST_PATH[actualKind];
   const trackRecord = trackRecordLine(stats);
 
