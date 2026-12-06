@@ -16,6 +16,7 @@ import { buyerLabel } from "@/lib/admin/buyers";
 import type { MarketStats } from "@/lib/admin/market";
 import { buttonClass, inputClass, pct } from "../_shell/ui";
 import { holdDay } from "../_shell/price-holds";
+import { saleLowestLabel } from "./sale-market";
 
 // One catalog table row. Memoised: the page passes only this record's own
 // slice of state (selected, open, saving, its draft price, its market and
@@ -53,6 +54,11 @@ export const CatalogRow = memo(function CatalogRow({
   onToggleListed,
 }: Props) {
   const edited = priceDraft !== undefined && priceDraft !== String(r.price);
+  const priceMoved =
+    r.prev_price != null &&
+    Number(r.prev_price) > 0 &&
+    Number(r.prev_price) !== r.price;
+  const saleLowest = r.sold ? saleLowestLabel(r) : null;
   const photoCount = (r.photo_urls ?? []).length;
   // Who the Status badge is about: the buyer of a sold copy, or whoever a
   // live hold is for. Shown under the badge, not inside it.
@@ -152,9 +158,7 @@ export const CatalogRow = memo(function CatalogRow({
               {r.manual_price ? " · " : ""}sugg ${Math.round(stats.suggested)}
             </span>
           ) : null}
-          {r.prev_price != null &&
-          Number(r.prev_price) > 0 &&
-          Number(r.prev_price) !== r.price ? (
+          {priceMoved ? (
             <span
               className={
                 r.price > Number(r.prev_price) ? "text-green-400" : "text-red-400"
@@ -163,6 +167,12 @@ export const CatalogRow = memo(function CatalogRow({
             >
               {r.manual_price || stats?.suggested ? " · " : ""}
               {pct((r.price - Number(r.prev_price)) / Number(r.prev_price))}
+            </span>
+          ) : null}
+          {saleLowest ? (
+            <span title="Cheapest Discogs listing when it sold — open the record for eBay and the rest">
+              {r.manual_price || stats?.suggested || priceMoved ? " · " : ""}
+              {saleLowest}
             </span>
           ) : null}
         </p>

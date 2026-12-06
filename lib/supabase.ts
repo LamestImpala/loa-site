@@ -90,6 +90,10 @@ export type DbRecord = {
   sold_price?: number | null; // admin-only; final price the record sold for
   negotiated_price?: number | null; // admin-only; price agreed for the current sale when it differs from `price`
   sold_at?: string | null; // admin-only; when the record was marked sold
+  // admin-only; the market snapshot from on or before the sale, copied by
+  // a database trigger when sold turns true (20261207 migration). Null when
+  // unsold or never snapshotted; absent before the migration is applied.
+  sale_market?: SaleMarket | null;
   paypal_invoice_id?: string | null; // admin-only; invoice this record was billed on
   order_id?: number | null; // admin-only; the order it's held for, invoiced on, or sold in
   picked_at?: string | null; // admin-only; when it was pulled from the shelf for its order
@@ -298,6 +302,22 @@ export type PriceRun = {
     action: "applied" | "flagged" | "above-lowest" | "undercut";
     published?: boolean; // a draft's first price, which also put it on the shop
   }[];
+};
+
+// The market a record sold into: its newest market_snapshots row at or
+// before the sale (numerics arrive as JSON numbers).
+export type SaleMarket = {
+  snapped_on: string; // YYYY-MM-DD
+  suggested: number | null; // Discogs suggestion for the record's media grade
+  lowest: number | null; // raw Discogs lowest_price
+  lowest_plausible: boolean | null;
+  for_sale: number | null;
+  want: number | null;
+  have: number | null;
+  ebay_lowest: number | null; // cheapest used copy on eBay US
+  ebay_median: number | null; // median used asking price on eBay US
+  ebay_count: number | null; // listings behind the eBay figures
+  ebay_exact: boolean | null; // matched by the pressing's UPC, not by title
 };
 
 // One day's market snapshot for a record, written by the daily price run.

@@ -43,6 +43,7 @@ import { NoteField } from "../_shell/inline-fields";
 import { PageHeader } from "../_shell/primitives";
 import { AddItemDrawer, GRADES } from "./add-item";
 import { CatalogRow } from "./catalog-row";
+import { SaleMarketLine } from "./sale-market";
 import { DetailsEditor } from "./item-fields";
 import { DiscColorsField } from "./disc-colors-field";
 import { uploadRecordPhotos } from "./photos";
@@ -1697,6 +1698,7 @@ export function CatalogPage() {
                               </button>
                             )}
                           </div>
+                          <SaleMarketLine r={r} />
                           {r.discogs_release_id ? (
                             <div className="flex items-center gap-2 text-xs">
                               {r.discogs_removed && !discogsStatus[r.id] ? (
