@@ -199,18 +199,12 @@ export function relatedGroups<R extends DbRecord>(
   const pool = all.filter(
     (r) => r.id !== current.id && !r.sold && !isOnHold(r, now)
   );
-  // Each album shows once across the groups: two copies of the same record
-  // would read as the page repeating itself.
-  const albumKey = (r: R) => `${r.artist.trim().toLowerCase()}|${r.title.trim().toLowerCase()}`;
-  const used = new Set<string>();
+  // Each listing shows once across the groups. Two pressings of the same
+  // album both show; the cards tell them apart by year (item-page.tsx).
+  const used = new Set<number>();
   const take = (list: R[]) => {
-    const picked: R[] = [];
-    for (const r of list) {
-      if (picked.length >= perGroup) break;
-      if (used.has(albumKey(r))) continue;
-      used.add(albumKey(r));
-      picked.push(r);
-    }
+    const picked = list.filter((r) => !used.has(r.id)).slice(0, perGroup);
+    picked.forEach((r) => used.add(r.id));
     return picked;
   };
   const byPriceGap = (a: R, b: R) =>

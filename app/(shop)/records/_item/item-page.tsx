@@ -597,6 +597,8 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
               <ul className="rp-related-grid">
                 {g.records.map((x) => {
                   const cover = coverOf(x);
+                  // The pressing year tells two copies of one album apart.
+                  const year = kindOf(x) === "record" ? splitPressing(x.pressing).year : null;
                   return (
                     <li key={x.id}>
                       <Link href={itemPath(x)} className="rp-related-card">
@@ -616,7 +618,10 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                         </span>
                         <span className="rp-related-meta">
                           <span>${x.price}</span>
-                          <span>{itemSpecShort(x)}</span>
+                          <span>
+                            {year ? `${year} · ` : ""}
+                            {itemSpecShort(x)}
+                          </span>
                         </span>
                       </Link>
                     </li>
