@@ -12,7 +12,7 @@ import ReviewForm from "./review-form";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Leave a review — Curiouser Records",
+  title: "Leave a review | Curiouser Records",
   robots: { index: false, follow: false },
 };
 
@@ -35,7 +35,7 @@ export default async function ReviewPage({ params }: PageProps<"/records/review/
       <div className="shop-shell shop-main">
         <div className="card shop-empty">
           <h1 className="shop-empty-title">
-            {invite ? "Thank you — your review is in." : "That review link didn’t work."}
+            {invite ? "Thank you, your review is in." : "That review link didn’t work."}
           </h1>
           <p className="shop-muted" style={{ margin: 0 }}>
             {invite ? (

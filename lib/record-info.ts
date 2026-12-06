@@ -180,7 +180,7 @@ export const GRADES: { code: string; name: string; meaning: string }[] = [
   { code: "VG-", name: "Very Good Minus", meaning: "Heavier wear; surface noise is noticeable but the music is still on top." },
   { code: "G+", name: "Good Plus", meaning: "Obvious wear and noise throughout, but no skips. A stand-in copy." },
   { code: "G", name: "Good", meaning: "Heavy wear and constant noise; still plays without skipping." },
-  { code: "F", name: "Fair", meaning: "May skip or repeat — for the cover or completists only." },
+  { code: "F", name: "Fair", meaning: "May skip or repeat. For the cover or completists only." },
   { code: "P", name: "Poor", meaning: "Cracked, warped or unplayable. Wall art." },
 ];
 
@@ -199,10 +199,18 @@ export function relatedGroups<R extends DbRecord>(
   const pool = all.filter(
     (r) => r.id !== current.id && !r.sold && !isOnHold(r, now)
   );
-  const used = new Set<number>();
+  // Each album shows once across the groups: two copies of the same record
+  // would read as the page repeating itself.
+  const albumKey = (r: R) => `${r.artist.trim().toLowerCase()}|${r.title.trim().toLowerCase()}`;
+  const used = new Set<string>();
   const take = (list: R[]) => {
-    const picked = list.filter((r) => !used.has(r.id)).slice(0, perGroup);
-    picked.forEach((r) => used.add(r.id));
+    const picked: R[] = [];
+    for (const r of list) {
+      if (picked.length >= perGroup) break;
+      if (used.has(albumKey(r))) continue;
+      used.add(albumKey(r));
+      picked.push(r);
+    }
     return picked;
   };
   const byPriceGap = (a: R, b: R) =>
@@ -286,7 +294,7 @@ export function meetsGrade(media: string, floor: string) {
 
 export const PRICE_BANDS = [
   { key: "under20", label: "Under $20", min: 0, max: 20 },
-  { key: "20to40", label: "$20–$40", min: 20, max: 40 },
+  { key: "20to40", label: "$20 to $40", min: 20, max: 40 },
   { key: "40up", label: "$40 and up", min: 40, max: Infinity },
 ] as const;
 

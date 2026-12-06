@@ -24,9 +24,11 @@ import {
   TOP_SHELF_LABEL,
   TOP_SHELF_NOTE,
 } from "@/lib/record-info";
+import { itemName } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
 import { DiscPeek } from "./disc-peek";
+import { StackedName } from "./stacked-name";
 import {
   BundleBar,
   BundleToggle,
@@ -463,17 +465,17 @@ export default function RecordsClient({
           ) : null}
           {r.sold ? null : <span className="record-price">${r.price}</span>}
           <Link href={recordPath(r)}>
-            Details<span className="visually-hidden"> for {r.artist} — {r.title}</span> →
+            Details<span className="visually-hidden"> for {itemName(r.artist, r.title)}</span> →
           </Link>
         </div>
 
         {r.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
           <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in
+            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in
             case it falls through.
           </p>
         ) : SELLER_INFO.redditUsername ? (
@@ -598,7 +600,7 @@ export default function RecordsClient({
               type="button"
               className={`record-compact-add ${inBundle ? "is-selected" : ""}`}
               aria-pressed={inBundle}
-              aria-label={`${inBundle ? "Remove" : "Add"} ${r.artist} — ${r.title} ${
+              aria-label={`${inBundle ? "Remove" : "Add"} ${itemName(r.artist, r.title)} ${
                 inBundle ? "from" : "to"
               } your bundle`}
               title={inBundle ? "In your bundle" : "Add to bundle"}
@@ -667,7 +669,7 @@ export default function RecordsClient({
                 key={url}
                 type="button"
                 onClick={() => openLightbox(r, i + 1)}
-                aria-label={`View photo ${i + 2} of ${r.artist} — ${r.title}`}
+                aria-label={`View photo ${i + 2} of ${itemName(r.artist, r.title)}`}
               >
                 <Image
                   src={url}
@@ -684,7 +686,7 @@ export default function RecordsClient({
         <div>
           <div className="record-title">
             <Link href={href}>
-              {r.artist} — {r.title}
+              <StackedName artist={r.artist} title={r.title} />
             </Link>
           </div>
           <div className="record-meta">
@@ -702,7 +704,7 @@ export default function RecordsClient({
   function sortOptions() {
     return (
       <>
-        <option value="artist">Sort: Artist A–Z</option>
+        <option value="artist">Sort: Artist A to Z</option>
         <option value="price-asc">Price: low → high</option>
         <option value="price-desc">Price: high → low</option>
         {canSortByDiscount ? (
@@ -744,9 +746,9 @@ export default function RecordsClient({
       {drops.length > 0 ? (
         <section className="shop-shell shop-section">
           <div className="shop-section-head">
-            <h2>Drink me — overnight price drops</h2>
+            <h2>Drink me: overnight price drops</h2>
             <span className="shop-muted">
-              prices track Discogs daily — these fell overnight
+              prices track Discogs daily, and these fell overnight
             </span>
           </div>
           <div className="shop-drops">
@@ -775,7 +777,7 @@ export default function RecordsClient({
                     )}
                   </span>
                   <span className="name">
-                    {r.artist} — {r.title}
+                    <StackedName artist={r.artist} title={r.title} />
                   </span>
                   <span className="tag tag-accent-2">↓ {dropPct(r)}%</span>
                 </Link>
@@ -814,7 +816,7 @@ export default function RecordsClient({
                     )}
                   </span>
                   <span className="name">
-                    {r.artist} — {r.title}
+                    <StackedName artist={r.artist} title={r.title} />
                   </span>
                   <span className="tag tag-outline">${r.price}</span>
                 </Link>

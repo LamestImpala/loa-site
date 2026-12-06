@@ -73,13 +73,13 @@ function dayParts(day: string) {
   return { month: f({ month: "short" }), dom: f({ day: "numeric" }), weekday: f({ weekday: "long" }) };
 }
 
-// "Nov 3", "Nov 3–11" or "Nov 28 – Dec 3".
+// "Nov 3", "Nov 3 to 11" or "Nov 28 to Dec 3" (no dashes: buyers read those as AI).
 export function formatDayRange(from: string, until: string): string {
   const a = dayParts(from);
   const b = dayParts(until);
   if (from === until) return `${a.month} ${a.dom}`;
-  if (a.month === b.month) return `${a.month} ${a.dom}–${b.dom}`;
-  return `${a.month} ${a.dom} – ${b.month} ${b.dom}`;
+  if (a.month === b.month) return `${a.month} ${a.dom} to ${b.dom}`;
+  return `${a.month} ${a.dom} to ${b.month} ${b.dom}`;
 }
 
 // "Thursday, Nov 12".
