@@ -1,6 +1,6 @@
 // The 3D crate draws each coloured pressing with a small recipe in a shader
 // (DISC_FRAGMENT in app/(shop)/records/crate-scene.ts): layered noise for a
-// marble, scattered blobs for a splatter, fine grooves, a cream label. This is
+// marble, streaky fans for a splatter, fine grooves, a cream label. This is
 // the same recipe in plain numbers, so the disc that peeks out of a cover in
 // the Cards and Covers views (app/(shop)/records/disc-peek.tsx) can be painted
 // on a 2D canvas without WebGL. Keep the two in step. Same recipe and seed,
@@ -62,30 +62,6 @@ function fbm(x: number, y: number) {
   return s;
 }
 
-// Scattered blobs of varied size on a unit grid. wrap > 0 repeats the grid
-// every wrap cells up, so a ring of blobs closes without a seam.
-function splat(gx: number, gy: number, seed: number, wrap: number) {
-  const ix = Math.floor(gx);
-  const iy = Math.floor(gy);
-  let m = 0;
-  for (let y = -1; y <= 1; y++) {
-    for (let x = -1; x <= 1; x++) {
-      const cx = ix + x;
-      const cy = iy + y;
-      const ky = wrap > 0 ? cy - wrap * Math.floor(cy / wrap) : cy;
-      const r = h21(cx + seed, ky + seed);
-      if (r < 0.42) continue;
-      const ox = h21(cx + seed + 1.3, ky + seed + 1.3);
-      const oy = h21(cx + seed + 2.7, ky + seed + 2.7);
-      const rad = 0.1 + 0.34 * r * r;
-      const dist = Math.hypot(gx - (cx + ox), gy - (cy + oy));
-      const v = smoothstep(rad, rad * 0.78, dist);
-      if (v > m) m = v;
-    }
-  }
-  return m;
-}
-
 // Value noise that repeats every `per` cells across, so a pattern laid round
 // the disc in angle closes without a seam.
 function wnoise(x: number, y: number, per: number) {
@@ -137,6 +113,53 @@ export function sunburst(u: number, r: number, seed: number): [number, number] {
   const ring = smoothstep(2.85, 2.25, r);
   const c = Math.max(smoothstep(edge - 0.03, edge + 0.06, streak), ring * 0.92);
   return [smoothstep(0.29, 0.48, blot), c];
+}
+
+// A splatter as it comes out of the press: the flecks dropped on the puck
+// get squashed outward into fans of streaky ink, wider toward the rim, with
+// fine fibres running out from the label and wisps between the fans. u is
+// the way round (0–1), r the distance out. Returns [how much B, how much C].
+// inks is how many of B and C are ink: with one ("Gold & White w/ Red
+// Splatter") B is the pale fan and C the streaks through it; with two
+// ("Clear With Red/Orange Splatter") both streak through the fans.
+export function inkSplatter(
+  u: number,
+  r: number,
+  seed: number,
+  count: number,
+  inks = 1
+): [number, number] {
+  // Streaks bend a little as the vinyl flows out.
+  const w = u + 0.035 * (wfbm(u * 6, r * 0.3 + seed, 6) - 0.5);
+  // Long fibres out from the label.
+  const fibre =
+    0.65 * wfbm(w * 90, r * 0.05 + seed * 0.7, 90) + 0.35 * wfbm(w * 220, r * 0.35 + seed + 4.2, 220);
+  // Three fans, spread round the disc and each its own width, so every
+  // splatter shows about a third of its ink side whatever the seed. Their
+  // sides are ragged and fibrous, and they widen toward the rim.
+  const rag =
+    0.07 * (wfbm(w * 24, r * 0.22 + seed + 6.1, 24) - 0.5) - 0.07 * (fibre - 0.5);
+  const grow = 0.55 + 0.45 * (r / 5.6);
+  let fan = 0;
+  for (let k = 0; k < 3; k++) {
+    const at = fract(h21(seed, 0.5) + k / 3 + 0.16 * (h21(seed + k, 2.5) - 0.5));
+    const half = (0.06 + 0.06 * h21(seed + k, 4.5)) * grow;
+    const d = Math.abs(fract(w - at + 0.5) - 0.5) + rag;
+    fan = Math.max(fan, smoothstep(half, half * 0.3, d));
+  }
+  // How strong the ink is, so it runs from deep to pale like a real pour.
+  const tone = 0.55 + 0.45 * smoothstep(0.3, 0.7, wfbm(w * 24, r * 0.4 + seed + 8.8, 24));
+  const streak = smoothstep(0.42, 0.56, fibre);
+  // A few stray threads away from the fans.
+  const stray =
+    smoothstep(0.66, 0.74, fibre) * smoothstep(0.55, 0.65, wfbm(w * 7, r * 0.3 + seed + 3.3, 7)) * 0.6;
+  // The ink: a thin wash across the fan, streaks of the full colour in it.
+  const ink = clamp01((fan * (0.28 + 0.72 * streak) + stray) * tone);
+  if (count < 3) return [ink, 0];
+  if (inks < 2) return [fan * 0.95, clamp01((streak * fan + stray) * tone)];
+  // A second ink in its own threads through the same fans.
+  const other = smoothstep(0.5, 0.62, wfbm(w * 60, r * 0.07 + seed + 12.4, 60));
+  return [ink, clamp01(fan * other * (0.4 + 0.6 * streak) * 0.9)];
 }
 
 // Evenly spaced rings; aa is how far c moves across one pixel.
@@ -206,13 +229,9 @@ export function discPixels(style: DiscStyle, seed: number, size: number): Uint8C
           mix([...base], C, smoothstep(0.56, 0.7, fbm(qx * 1.6 + 9, qy * 1.6 + 9)));
         }
       } else if (mode === 2) {
-        // 28 cells round the ring (4.456 a radian), so it meets itself.
-        const m = Math.max(
-          splat(x * 0.95 + seed, y * 0.95 + seed, 1, 0),
-          splat(r * 1.25 + seed, ang * 4.456338 + seed, 5, 28)
-        );
-        mix(A, B, m);
-        if (count > 2) mix([...base], C, splat(x * 1.3 - seed, y * 1.3 - seed, 9, 0));
+        const [b, c] = inkSplatter(ang / (Math.PI * 2) + 0.5, r, seed, count, style.parts ?? 1);
+        mix(A, B, b);
+        mix([...base], C, c);
       } else if (mode === 3) {
         mix(B, A, smoothstep(-0.04, 0.04, y + x * 0.12));
       } else if (mode === 4) {
