@@ -58,3 +58,22 @@ export function parseTrackBody(body: unknown): TrackHit | null {
     sessionId,
   };
 }
+
+// Where a landing visit came from, as a host. A tagged link (the Reddit
+// posts' ?utm_source=reddit) wins, because the Reddit app and many browsers
+// send no referrer; otherwise it is the referring site, unless that is the
+// shop itself.
+const TAGGED_SOURCES = new Map([["reddit", "reddit.com"]]);
+
+export function landingReferrer(
+  search: string,
+  referrer: string,
+  ownHost: string
+): string | undefined {
+  const tag = new URLSearchParams(search).get("utm_source")?.toLowerCase();
+  const tagged = tag ? TAGGED_SOURCES.get(tag) : undefined;
+  if (tagged) return tagged;
+  if (!referrer) return undefined;
+  const host = new URL(referrer).hostname;
+  return host === ownHost ? undefined : host;
+}
