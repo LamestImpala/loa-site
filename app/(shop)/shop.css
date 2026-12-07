@@ -1254,9 +1254,12 @@ html:has(.shop) {
 .shop-more-toggle[aria-expanded="true"] .shop-more-caret {
   transform: translateY(1px) rotate(-135deg);
 }
-/* Condition, price, decade and the letters: folded until opened. */
+/* Condition, price, decade and the letters: folded until opened. The column
+   may not outgrow the panel: an auto one takes the full width of the nowrap
+   letters on phones, which leaves them nothing to scroll. */
 .shop-more-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 .shop-more-panel[hidden] {
