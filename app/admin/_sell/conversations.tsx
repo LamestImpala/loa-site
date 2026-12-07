@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import type { DbRecord, OrderRequest, ShopMessage } from "@/lib/supabase";
-import type { OpenOrder } from "@/lib/admin/orders";
+import { ownsOrder, type OpenOrder } from "@/lib/admin/orders";
 import { looseThreads, threadFor, type LooseThread } from "@/lib/admin/messages";
 import { useAdmin } from "../_shell/admin-provider";
 import { EmptyState } from "../_shell/primitives";
@@ -55,15 +55,15 @@ export function Conversations({
     return list.sort((a, b) => b.at.localeCompare(a.at));
   }, [orderRequests, messages, sentMessages]);
 
-  const invoicedRecordIds = useMemo(
-    () =>
-      new Set(
-        open
-          .filter((o) => o.order.status === "invoiced")
-          .flatMap((o) => o.recs.map((r) => r.id))
-      ),
-    [open]
-  );
+  // Only the buyer's own invoice counts: another buyer's, for a record they
+  // both asked for, says nothing about this request.
+  const invoiced = (req: OrderRequest) =>
+    open.some(
+      (o) =>
+        o.order.status === "invoiced" &&
+        ownsOrder(req, o.order) &&
+        o.recs.some((r) => req.record_ids.includes(r.id))
+    );
 
   const newCount =
     orderRequests.filter((r) => r.status === "new").length +
@@ -99,7 +99,7 @@ export function Conversations({
                 key={c.key}
                 req={c.req}
                 thread={c.thread}
-                invoiced={c.req.record_ids.some((id) => invoicedRecordIds.has(id))}
+                invoiced={invoiced(c.req)}
                 desk={desk}
               />
             ) : (

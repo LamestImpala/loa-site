@@ -16,6 +16,7 @@ import {
   BundleBar,
   BundleToggle,
   BuyDialog,
+  HeldRequest,
   PhotoLightbox,
   initials,
   tintFor,
@@ -253,9 +254,7 @@ export function RecordBuyBox({
           </p>
         </>
       ) : held ? (
-        <p className="record-hold-note">
-          On hold for another buyer. Check back in case it falls through.
-        </p>
+        <HeldRequest onRequest={() => setSheet({ kind: "single", record: r })} />
       ) : (
         <>
           <p className="rp-buy-note">{shipNote}</p>

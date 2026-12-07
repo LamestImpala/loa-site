@@ -34,6 +34,7 @@ import { REPORT_DAYS } from "@/lib/admin/reddit-report";
 import { loadPaged } from "@/lib/admin/paged";
 import { latestMarket, loadSnapshots, type MarketMap } from "@/lib/admin/market";
 import { holdActive, invoiceHold } from "@/lib/admin/records";
+import { heldOrderFor, waitingRequests } from "@/lib/admin/orders";
 import {
   combineOrders as combineOrdersDb,
   placeOrder as placeOrderDb,
@@ -1062,6 +1063,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         "success",
         `Released ${released.size} record${released.size === 1 ? "" : "s"} — back on the shop.`
       );
+      // Anyone who asked after this buyer was told they'd hear about it.
+      const waiting = waitingRequests(released, order, orderRequests);
+      if (waiting.length > 0) {
+        pushToast(
+          "info",
+          `Also asked for: ${waiting.map((r) => r.ref_code).join(", ")}. They were waiting on this sale, so let the first one know.`
+        );
+      }
       return true;
     } catch (e) {
       pushToast("error", e instanceof Error ? e.message : "Release failed");
@@ -1467,7 +1476,23 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   // Closing a request files its mail away with it (the buyer's messages
   // filed against it are archived), so nothing of a finished conversation
   // is left behind on the Sell page. Undo brings both back.
+  // Dismissing a request whose records are still on hold for it lets them
+  // go too, after asking: the shop would show them on hold for nobody.
   async function closeRequest(req: OrderRequest, status: "completed" | "dismissed") {
+    const held = status === "dismissed" ? heldOrderFor(req, orders) : null;
+    const heldCount = held
+      ? records.filter((r) => r.order_id === held.id && !r.sold).length
+      : 0;
+    if (held && heldCount > 0) {
+      if (
+        !(await confirm(
+          `Dismiss ${req.ref_code} and release its hold? ${heldCount} record${heldCount === 1 ? " goes" : "s go"} back on the shop.`,
+          "Dismiss and release"
+        ))
+      )
+        return false;
+      if (!(await releaseOrder(held))) return false;
+    }
     const now = new Date().toISOString();
     const { error } = await supabase
       .from("order_requests")

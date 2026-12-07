@@ -89,21 +89,97 @@ export function fallbackBuyer(
   return "";
 }
 
+// Whether a request and an order are the same person: by email when both
+// have one, else by Reddit name. Two blanks are two strangers.
+export function sameRequestBuyer(
+  req: Pick<OrderRequest, "buyer_email" | "buyer_username">,
+  o: { buyer_email?: string | null; buyer_username?: string | null }
+): boolean {
+  const email = (req.buyer_email ?? "").trim();
+  const orderEmail = (o.buyer_email ?? "").trim();
+  if (email || orderEmail) return !!email && sameBuyer(email, orderEmail);
+  const name = (req.buyer_username ?? "").trim();
+  return !!name && sameBuyer(name, o.buyer_username ?? "");
+}
+
 // The shop request this order fulfils: an open request whose records are
-// all in the order. The first (newest) match wins.
+// all in the order. Several buyers can be asking for the same record, so
+// this buyer's own request comes first; failing that, the newest match.
 export function requestForOrder(
   targetIds: number[],
-  requests: OrderRequest[]
+  requests: OrderRequest[],
+  buyer: { name?: string | null; email?: string | null } = {}
 ): OrderRequest | null {
   const ids = new Set(targetIds);
-  return (
-    requests.find(
-      (req) =>
-        (req.status === "loaded" || req.status === "new") &&
-        req.record_ids.length > 0 &&
-        req.record_ids.every((id) => ids.has(id))
-    ) ?? null
+  const matches = requests.filter(
+    (req) =>
+      (req.status === "loaded" || req.status === "new") &&
+      req.record_ids.length > 0 &&
+      req.record_ids.every((id) => ids.has(id))
   );
+  const who = { buyer_email: buyer.email, buyer_username: buyer.name };
+  const name = (buyer.name ?? "").trim().replace(/^u\//, "");
+  return (
+    matches.find((req) => sameRequestBuyer(req, who)) ??
+    matches.find((req) => !!name && sameBuyer(req.buyer_name ?? "", name)) ??
+    matches[0] ??
+    null
+  );
+}
+
+// Where a request stands on each record it asks for:
+//   held     on hold for this buyer
+//   lapsed   their hold ran out; it's back on the shop
+//   waiting  another buyer has it, so this one is next in line
+//   free     nobody has it: never held, or the other sale fell through
+// Sold records, and ones on this buyer's own invoice, aren't counted.
+export type RequestStanding = Record<"held" | "lapsed" | "waiting" | "free", number[]>;
+
+export const ownsOrder = (
+  req: Pick<OrderRequest, "id" | "buyer_email" | "buyer_username">,
+  o: Pick<Order, "request_id" | "buyer_email" | "buyer_username">
+) => o.request_id === req.id || sameRequestBuyer(req, o);
+
+export function requestStanding(
+  req: Pick<OrderRequest, "id" | "record_ids" | "buyer_email" | "buyer_username">,
+  byId: Map<number, DbRecord>,
+  orders: Map<number, Order>,
+  now: number = Date.now()
+): RequestStanding {
+  const out: RequestStanding = { held: [], lapsed: [], waiting: [], free: [] };
+  for (const id of req.record_ids) {
+    const r = byId.get(id);
+    if (!r || r.sold) continue;
+    const o = r.order_id != null ? orders.get(r.order_id) : undefined;
+    const theirs = !!o && isOpen(o) && ownsOrder(req, o);
+    if (theirs && o.status === "invoiced") continue;
+    if (holdActive(r, now)) out[theirs ? "held" : "waiting"].push(id);
+    else out[theirs ? "lapsed" : "free"].push(id);
+  }
+  return out;
+}
+
+// The held (not yet invoiced) order a request's hold lives in. Dismissing
+// the request releases it.
+export const heldOrderFor = (req: Pick<OrderRequest, "id">, orders: Order[]) =>
+  orders.find((o) => o.status === "held" && o.request_id === req.id) ?? null;
+
+// Open requests from other buyers for records that just came free: the
+// people who were told they'd hear if the sale fell through.
+export function waitingRequests(
+  freedIds: Iterable<number>,
+  order: Pick<Order, "request_id" | "buyer_email" | "buyer_username">,
+  requests: OrderRequest[]
+): OrderRequest[] {
+  const freed = new Set(freedIds);
+  return requests
+    .filter(
+      (req) =>
+        (req.status === "new" || req.status === "loaded") &&
+        req.record_ids.some((id) => freed.has(id)) &&
+        !ownsOrder(req, order)
+    )
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 // An order in the inbox: held or invoiced, with the unsold records it

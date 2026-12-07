@@ -32,7 +32,14 @@ export async function placeOrder(
   targets: OrderTarget[],
   buyer: string,
   status: "held" | "invoiced" | "paid",
-  opts: { requests?: OrderRequest[]; extra?: Partial<Order> } = {}
+  opts: {
+    requests?: OrderRequest[];
+    extra?: Partial<Order>;
+    // A shop request placing its own hold: always a new order, named only
+    // for that buyer. A lapsed order its records were left in belongs to
+    // someone else.
+    requestId?: number;
+  } = {}
 ): Promise<PlacedOrder> {
   const name = buyer.trim().replace(/^u\//, "");
   const prevIds = [
@@ -53,10 +60,11 @@ export async function placeOrder(
   const request = opts.requests
     ? requestForOrder(
         targets.map((r) => r.id),
-        opts.requests
+        opts.requests,
+        { name, email: opts.extra?.buyer_email }
       )
     : null;
-  const reuse = pickOrder(targets, name, existing);
+  const reuse = opts.requestId == null ? pickOrder(targets, name, existing) : null;
   let order: Order;
   let created = false;
   if (reuse) {
@@ -80,9 +88,9 @@ export async function placeOrder(
       .from("orders")
       .insert({
         ...opts.extra,
-        buyer_username: name || fallbackBuyer(targets),
+        buyer_username: name || (opts.requestId == null ? fallbackBuyer(targets) : ""),
         status,
-        request_id: request?.id ?? null,
+        request_id: opts.requestId ?? request?.id ?? null,
         updated_at: now,
       })
       .select()

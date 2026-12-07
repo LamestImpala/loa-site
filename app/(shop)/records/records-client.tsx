@@ -34,6 +34,7 @@ import { StackedName } from "./stacked-name";
 import {
   BundleBar,
   BundleToggle,
+  HeldRequest,
   BuyDialog,
   PhotoLightbox,
   initials,
@@ -536,10 +537,7 @@ export default function RecordsClient({
             Sold: gone down the rabbit hole
           </button>
         ) : held ? (
-          <p className="record-hold-note">
-            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in
-            case it falls through.
-          </p>
+          <HeldRequest onRequest={() => setBuySheet({ kind: "single", record: r })} />
         ) : SELLER_INFO.redditUsername ? (
           <>
             <BundleToggle

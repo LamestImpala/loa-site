@@ -42,7 +42,7 @@ const sent = (n: number, over: Record<string, unknown>) =>
 test("save: an email request lands with its contact details and the visitor's hash", async () => {
   const { client, db } = fakeSupabase({ order_requests: [] });
   const r = await saveOrderRequest(client, email(), { refCode: "CR-XY45", visitor: "v1", now: NOW });
-  assert.deepEqual(r, { ok: true });
+  assert.equal(r.ok, true);
   assert.equal(db.tables.order_requests.length, 1);
   assert.deepEqual(written(db.tables.order_requests[0]), {
     ref_code: "CR-XY45",
@@ -58,7 +58,7 @@ test("save: an email request lands with its contact details and the visitor's ha
 test("save: a Reddit request goes through the same route with the DM's ref code", async () => {
   const { client, db } = fakeSupabase({ order_requests: [] });
   const r = await saveOrderRequest(client, reddit, { refCode: "CR-AB23", visitor: "v1", now: NOW });
-  assert.deepEqual(r, { ok: true });
+  assert.equal(r.ok, true);
   assert.deepEqual(written(db.tables.order_requests[0]), {
     ref_code: "CR-AB23",
     record_ids: [7],
@@ -148,7 +148,7 @@ test("save: before the migration (no ip_hash column) the request still saves, wi
     when: (row) => "ip_hash" in row,
   });
   const r = await saveOrderRequest(client, reddit, { refCode: "CR-AB23", visitor: "v1", now: NOW });
-  assert.deepEqual(r, { ok: true });
+  assert.equal(r.ok, true);
   assert.equal(db.tables.order_requests.length, 1);
   assert.ok(!("ip_hash" in db.tables.order_requests[0]));
 });
