@@ -1,29 +1,40 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { bundleBreakdown } from "@/lib/records";
-import { bundleKindSummary, itemSpecShort } from "@/lib/items";
-import type { DbRecord, Invoice } from "@/lib/supabase";
+import { bundleKindSummary, itemName, itemSpecShort } from "@/lib/items";
+import type { DbRecord } from "@/lib/supabase";
 import { recordFlags } from "@/lib/order-parse";
 import { HOLD_HOURS, holdExpiry, liveInvoiceOn, requestForOrder } from "@/lib/admin/orders";
-import { parseMoney, saleItem, saleReplyText } from "@/lib/admin/sales";
+import { parseMoney, quoteTotals, saleReplyText } from "@/lib/admin/sales";
+import { requestReplySubject, threadFor } from "@/lib/admin/messages";
 import { buyerLabel } from "@/lib/admin/buyers";
 import { DEFAULT_FILTERS, filterRecords } from "@/lib/admin/catalog-filter";
 import { isDraft } from "@/lib/admin/records";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 import { PhotoPicker } from "../_shell/photo-picker";
-import { buttonClass, inputClass, useCopied } from "../_shell/ui";
+import { buttonClass, inputClass, primaryButtonClass, useCopied } from "../_shell/ui";
 import { PasteDm, type PasteDmState } from "./paste-dm";
 import type { Desk } from "./use-desk";
+import { useInvoice } from "./use-invoice";
 
 const SEARCH_RESULTS = 8;
 
-// The sale desk: always on the Sell page, where a sale is put together —
-// the records, each one's agreed price, a credit, the buyer — and then
-// quoted, held, invoiced or marked sold. It fills from a conversation, an
-// order awaiting payment, a pasted DM, the Catalog, or its own search.
-export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
+// The sale desk, inside the Sell page's drawer. A card's own button
+// invoices a sale as the buyer asked for it; this is for everything else:
+// a different price, a credit, a record added or taken off, a quote
+// before the invoice, or a sale that started in a Reddit chat and has no
+// card yet. It fills from a card's Adjust, a pasted DM, the Catalog, or
+// its own search. `onDone` closes the drawer once the sale has moved on.
+export function SaleDesk({
+  desk,
+  paste,
+  onDone,
+}: {
+  desk: Desk;
+  paste: PasteDmState;
+  onDone: () => void;
+}) {
   const {
     supabase,
     records,
@@ -31,14 +42,13 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     orders,
     invoices,
     orderRequests,
+    messages,
+    sentMessages,
     sendShopEmail,
-    loadData,
     pushToast,
     copyText,
-    upsertInvoiceLocal,
     markRecordsSold,
     placeOrder,
-    applyPlacedOrder,
     saleIds,
     saleBuyer,
     setSaleBuyer,
@@ -57,27 +67,17 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     clearSaleDesk,
     confirm,
   } = useAdmin();
+  const { sendInvoice } = useInvoice();
 
   const [saleBusy, setSaleBusy] = useState<
     null | "hold" | "sold" | "invoice" | "email"
   >(null);
-  // Photos riding along with the desk's emailed breakdown.
+  // Photos riding along with an emailed quote or invoice.
   const [salePhotos, setSalePhotos] = useState<PhotoAttachment[]>([]);
   const [saleShowPhotos, setSaleShowPhotos] = useState(false);
-  // What the last invoice attempt said. Tied to the records it was for
-  // (`key`), so it disappears by itself once the desk holds something else.
-  const [saleStatus, setSaleStatus] = useState<null | { key: string; text: string }>(null);
-  const [saleInvoice, setSaleInvoice] = useState<null | {
-    key: string;
-    id: string;
-    url: string | null;
-    status: string;
-    warning?: string;
-  }>(null);
-  // Which copy button just fired: "reply" or "invoice-link".
   const { isCopied, flash } = useCopied();
 
-  // From records, in catalog order — and still there if a filter elsewhere hides them.
+  // From records, in catalog order, and still there if a filter elsewhere hides them.
   const selectedRecords = useMemo(
     () => records.filter((r) => saleIds.has(r.id)),
     [records, saleIds]
@@ -86,13 +86,9 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     () => selectedRecords.filter((r) => !r.sold),
     [selectedRecords]
   );
-  const deskKey = useMemo(
-    () => saleRecords.map((r) => r.id).join(","),
-    [saleRecords]
-  );
   // What each record sells for at the desk: the typed price, else the
-  // listed price. The desk is the source of truth while a record is on it
-  // — a cleared box means "back to the listed price", even for a record
+  // listed price. The desk is the source of truth while a record is on
+  // it: a cleared box means "back to the listed price", even for a record
   // that carries a negotiated price from its held order.
   const deskPrices = useMemo(() => {
     const m = new Map<number, number>();
@@ -107,34 +103,18 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
   ).length;
   const creditParsed = parseMoney(saleCredit);
   const deskCredit = creditParsed ?? 0;
-  // Equipment ships at a quoted rate the desk types in; the shop charged
-  // $0 for it on the request. It rides on top of the per-kind shipping.
+  // Equipment ships at a quoted rate typed here; the shop charged $0 for
+  // it on the request. It rides on top of the per-kind shipping.
   const gearParsed = parseMoney(saleGearShipping);
   const deskGear = gearParsed ?? 0;
-  const saleTotals = useMemo(() => {
-    const b = bundleBreakdown(
-      saleRecords.map((r) => saleItem(r, deskPrices.get(r.id))),
-      deskCredit
-    );
-    if (!b.gearQuoted || deskGear === 0) return b;
-    const q = b.shippingQuote;
-    const parts = [
-      q.counts.record > 0 ? (q.records === 0 ? "free on 3+ records" : `$${q.records} records`) : "",
-      q.counts.poster > 0 ? `$${q.posters} poster tube` : "",
-      `$${deskGear} equipment`,
-    ].filter(Boolean);
-    return {
-      ...b,
-      shipping: b.shipping + deskGear,
-      total: b.total + deskGear,
-      shippingDetail: parts.length > 1 ? parts.join(" + ") : "",
-      shippingNote: null,
-    };
-  }, [saleRecords, deskPrices, deskCredit, deskGear]);
+  const saleTotals = useMemo(
+    () => quoteTotals(saleRecords, { prices: deskPrices, credit: deskCredit, gearShipping: deskGear }),
+    [saleRecords, deskPrices, deskCredit, deskGear]
+  );
   const creditTooBig = deskCredit > saleTotals.subtotal;
   const termsError =
     badPriceCount > 0
-      ? `${badPriceCount} negotiated price${badPriceCount === 1 ? " isn't" : "s aren't"} a valid amount.`
+      ? `${badPriceCount} agreed price${badPriceCount === 1 ? " isn't" : "s aren't"} a valid amount.`
       : creditParsed === undefined
         ? "The credit isn't a valid amount."
         : gearParsed === undefined
@@ -142,28 +122,21 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
           : creditTooBig
             ? `A $${deskCredit} credit is more than the $${saleTotals.subtotal} subtotal.`
             : "";
-  // A desk record already on a live PayPal invoice: holding would cut its
+  // A record here already on a live PayPal invoice: holding would cut its
   // until-paid hold to 48h, and a second invoice would orphan the first.
   // Mark sold stays open (paid some other way).
   const deskInvoice = useMemo(
     () => liveInvoiceOn(saleRecords, new Map(orders.map((o) => [o.id, o]))),
     [saleRecords, orders]
   );
-  // The payment link for the live invoice these records are on, so the
-  // reply can carry it: the one just made here, else the saved row's (the
-  // order was loaded back onto the desk). Gone once the invoice is
-  // cancelled or paid.
-  const payUrl = useMemo(() => {
-    if (!deskInvoice) return null;
-    if (saleInvoice?.key === deskKey && saleInvoice.id === deskInvoice && saleInvoice.url) {
-      return saleInvoice.url;
-    }
-    return (
-      invoices.find((i) => i.paypal_invoice_id === deskInvoice)?.recipient_view_url ?? null
-    );
-  }, [deskInvoice, saleInvoice, deskKey, invoices]);
-  // What the desk hands to the writes: every record's agreed price and the
-  // credit with its reason.
+  // That invoice's payment link, so a copied message can carry it.
+  const payUrl = useMemo(
+    () =>
+      deskInvoice
+        ? (invoices.find((i) => i.paypal_invoice_id === deskInvoice)?.recipient_view_url ?? null)
+        : null,
+    [deskInvoice, invoices]
+  );
   const saleTerms = useMemo(
     () => ({
       prices: deskPrices,
@@ -184,8 +157,6 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
   }
   function clearDesk() {
     clearSaleDesk();
-    setSaleStatus(null);
-    setSaleInvoice(null);
     setSalePhotos([]);
     setSaleShowPhotos(false);
   }
@@ -208,11 +179,11 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     setQuery("");
   }
 
-  // An email buyer on the desk: their order carries the address, the label
-  // drops the u/, and replies can go out as orders@ from here.
+  // An email buyer: their order carries the address, the label drops the
+  // u/, and messages go out as orders@ from here.
   const deskEmail = saleChannel === "email" ? saleEmail.trim() || null : null;
-  // The saved request these desk records came from, for the ref code in
-  // an emailed reply's subject.
+  // The saved request these records came from: its ref code goes in the
+  // subject, and the message threads under the buyer's latest email.
   const deskRequest = useMemo(
     () =>
       requestForOrder(
@@ -222,8 +193,13 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
       ),
     [saleRecords, orderRequests, saleBuyer, deskEmail]
   );
+  const latestIn = useMemo(() => {
+    if (!deskRequest) return null;
+    const thread = threadFor(deskRequest, messages, sentMessages);
+    return [...thread].reverse().find((m) => m.direction === "in") ?? null;
+  }, [deskRequest, messages, sentMessages]);
 
-  function saleReply() {
+  function quoteText() {
     return saleReplyText({
       buyer: saleBuyer,
       email: deskEmail,
@@ -239,29 +215,33 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     });
   }
 
-  async function copySaleReply() {
+  async function copyQuote() {
     if (empty) return;
-    if (await copyText(saleReply(), "Copy this reply")) flash("reply");
+    if (await copyText(quoteText(), "Copy this message")) flash("quote");
   }
 
-  async function emailSaleReply() {
+  // The quote alone, before any invoice: for a buyer who is still deciding.
+  // Same subject and thread as their request, so it lands in one conversation.
+  async function emailQuote() {
     if (!deskEmail || empty || saleBusy) return;
     setSaleBusy("email");
     try {
       const ok = await sendShopEmail({
         to: deskEmail,
         subject: deskRequest
-          ? `Your record request (Ref ${deskRequest.ref_code})`
+          ? requestReplySubject(deskRequest.ref_code)
           : "Your record request",
-        text: saleReply(),
+        text: quoteText(),
         requestId: deskRequest?.id ?? null,
+        inReplyTo: latestIn?.message_id ?? null,
+        messageId: latestIn?.id,
         attachments: salePhotos.map(({ url, filename }) => ({ url, filename })),
       });
       if (ok) {
         const n = salePhotos.length;
         pushToast(
           "success",
-          `Reply emailed to ${deskEmail}${n ? ` with ${n} photo${n === 1 ? "" : "s"}` : ""} ✓`
+          `Quote emailed to ${deskEmail}${n ? ` with ${n} photo${n === 1 ? "" : "s"}` : ""} ✓`
         );
         setSalePhotos([]);
         setSaleShowPhotos(false);
@@ -271,13 +251,15 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     }
   }
 
+  // Save the terms without invoicing: the records go on hold for the
+  // buyer at these prices, and the sale's card shows them.
   async function holdSelected() {
     const buyer = saleBuyer.trim().replace(/^u\//, "");
     const ids = saleRecords.map((r) => r.id);
     if (!buyer || ids.length === 0 || saleBusy || termsError || deskInvoice) return;
     setSaleBusy("hold");
     // The order is the durable home for the hold (and the credit); the
-    // records point at it and carry their negotiated prices.
+    // records point at it and carry their agreed prices.
     const placed = await placeOrder(saleRecords, buyer, "held", {
       credit: saleTerms.credit,
       credit_note: saleTerms.creditNote,
@@ -323,8 +305,10 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
     );
     pushToast(
       "success",
-      `Held ${ids.length} record${ids.length === 1 ? "" : "s"} for ${HOLD_HOURS}h ✓ — listed under Awaiting payment.`
+      `Saved. ${ids.length} record${ids.length === 1 ? " is" : "s are"} on hold for ${buyerLabel(buyer, deskEmail)} for ${HOLD_HOURS} hours ✓`
     );
+    clearDesk();
+    onDone();
   }
 
   async function markSelectedSold() {
@@ -347,127 +331,68 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
         buyerEmail: deskEmail,
       });
       // The sale is made and on the pick list: the desk is free for the next.
-      if (sold) clearDesk();
+      if (sold) {
+        clearDesk();
+        onDone();
+      }
     } finally {
       setSaleBusy(null);
     }
   }
 
-  async function createInvoice() {
+  // The PayPal invoice and the message that goes with it, at these terms.
+  async function sendDeskInvoice() {
     const buyer = saleBuyer.trim().replace(/^u\//, "");
-    const targets = saleRecords;
-    if (!buyer || targets.length === 0 || saleBusy || termsError || deskInvoice) return;
-    const key = deskKey;
+    if (!buyer || empty || saleBusy || termsError || deskInvoice) return;
     setSaleBusy("invoice");
-    setSaleStatus(null);
-    setSaleInvoice(null);
     try {
-      const {
-        data: { session: current },
-      } = await supabase.auth.getSession();
-      const res = await fetch("/api/paypal-invoice", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${current?.access_token ?? ""}`,
-        },
-        body: JSON.stringify({
-          ids: targets.map((r) => r.id),
-          buyer,
-          email: saleEmail.trim() || undefined,
-          channel: saleChannel,
-          prices: Object.fromEntries(deskPrices),
-          credit: saleTerms.credit,
-          creditNote: saleTerms.creditNote,
-          gearShipping: saleTerms.gearShipping,
-        }),
+      const sent = await sendInvoice({
+        recs: saleRecords,
+        buyer,
+        channel: saleChannel,
+        payEmail: saleEmail.trim() || null,
+        prices: saleTerms.prices,
+        credit: saleTerms.credit,
+        creditNote: saleTerms.creditNote,
+        gearShipping: saleTerms.gearShipping,
+        request: deskRequest,
+        latestIn,
+        to: deskEmail,
+        photos: salePhotos,
       });
-      const body = await res.json();
-      if (res.status === 409 && body.invoiceId) {
-        setSaleStatus({ key, text: body.error });
-        return;
+      // Out the door: the sale's card takes it from here.
+      if (sent) {
+        clearDesk();
+        onDone();
       }
-      if (res.status === 409) {
-        setSaleStatus({
-          key,
-          text: `Already sold: ${(body.soldIds ?? []).join(", ")} — refreshing records…`,
-        });
-        await loadData();
-        return;
-      }
-      if (!res.ok) {
-        setSaleStatus({ key, text: body.error || "Invoice failed" });
-        return;
-      }
-      setSaleInvoice({
-        key,
-        id: body.invoiceId,
-        url: body.recipientViewUrl,
-        status: body.status,
-        warning: body.warning,
-      });
-      // The route stamps paypal_invoice_id + an until-resolved hold on the
-      // records — mirror it locally so the Awaiting payment card and the
-      // fulfillment panel link up without a reload, but only when the
-      // stamp actually landed (otherwise the panel would show a link that
-      // vanishes on reload).
-      if (body.invoiceStamped !== false) {
-        const invoicedIds = new Set(targets.map((r) => r.id));
-        setRecords((prev) =>
-          prev.map((r) => {
-            if (!invoicedIds.has(r.id)) return r;
-            const agreed = deskPrices.get(r.id) ?? Number(r.price);
-            return {
-              ...r,
-              paypal_invoice_id: body.invoiceId,
-              hold_buyer: buyer,
-              hold_until: body.holdUntil ?? r.hold_until,
-              negotiated_price: agreed !== Number(r.price) ? agreed : null,
-            };
-          })
-        );
-      }
-      // The saved invoice row keeps the payment link after Clear.
-      if (body.invoice) upsertInvoiceLocal(body.invoice as Invoice);
-      // The route put the records in an order (invoiced) — mirror it so
-      // the Awaiting payment card appears without a reload.
-      if (body.placed) applyPlacedOrder(body.placed);
-    } catch {
-      setSaleStatus({ key, text: "Request failed" });
     } finally {
       setSaleBusy(null);
     }
   }
 
-  async function copyInvoiceLink() {
-    if (!saleInvoice?.url) return;
-    if (await copyText(saleInvoice.url, "Copy the payment link")) flash("invoice-link");
-  }
-
-  const status = saleStatus?.key === deskKey ? saleStatus.text : "";
-  const invoice = saleInvoice?.key === deskKey ? saleInvoice : null;
+  const needsBuyer = !saleBuyer.trim();
+  const blocked = needsBuyer || saleBusy !== null || !!termsError || !!deskInvoice;
 
   return (
-    <section
-      id="sale-desk"
-      aria-label="Sale desk"
-      className={`scroll-mt-24 rounded-2xl border bg-neutral-950 p-4 ${
-        empty ? "border-white/10" : "border-amber-400/30"
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-medium">Sale desk</h2>
+    <section id="sale-desk" aria-label="Adjust a sale">
+      <div className="flex flex-wrap items-center justify-between gap-3 pr-10">
+        <h2 className="text-lg font-medium">{empty ? "New sale" : "Adjust the deal"}</h2>
         {saleIds.size > 0 || saleBuyer || saleEmail ? (
           <button
             type="button"
             onClick={clearDesk}
-            title="Take everything off the desk — records, buyer and terms. Holds and invoices already made stay under Awaiting payment."
+            title="Start over: take off the records, the buyer and the terms. Holds and invoices already made are not touched."
             className="text-xs text-neutral-500 underline transition hover:text-white"
           >
-            Clear
+            Start over
           </button>
         ) : null}
       </div>
+      <p className="mt-1 text-xs text-neutral-400">
+        {empty
+          ? "For a sale that started somewhere else, like a Reddit chat. Add the records, name the buyer, and send the invoice."
+          : "Change a price, add a credit, add or take off a record. Blank prices stay at the listed price."}
+      </p>
 
       {/* Add a record */}
       <div className="relative mt-3">
@@ -480,10 +405,13 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
               if (e.key === "Enter" && results[0]) {
                 e.preventDefault();
                 addResult(results[0]);
-              } else if (e.key === "Escape") setQuery("");
+              } else if (e.key === "Escape" && query) {
+                e.stopPropagation();
+                setQuery("");
+              }
             }}
-            placeholder="Add a record — artist, title, pressing…"
-            aria-label="Search the catalog to add a record to the sale desk"
+            placeholder="Add a record: artist, title, pressing…"
+            aria-label="Search the catalog to add a record to this sale"
             className={`min-w-0 flex-1 ${inputClass}`}
           />
           <button
@@ -491,7 +419,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
             className={buttonClass}
             aria-expanded={paste.open}
             onClick={() => paste.setOpen((v) => !v)}
-            title="Fill the desk from a buyer's Reddit DM or email text"
+            title="Fill this in from a buyer's Reddit DM or email text"
           >
             Paste a DM
           </button>
@@ -520,7 +448,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
                       }`}
                     >
                       <span className="min-w-0 flex-1">
-                        {r.artist} — {r.title}{" "}
+                        {itemName(r.artist, r.title)}{" "}
                         <span className="text-neutral-500">{itemSpecShort(r)}</span>
                         {flags.length > 0 ? (
                           <span className="text-amber-400"> · {flags.join(" · ")}</span>
@@ -535,14 +463,14 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
           </ul>
         ) : null}
       </div>
-      {/* Always here, so an old link to #paste-dm still lands on the desk. */}
+      {/* Always here, so an old link to #paste-dm still lands on it. */}
       <div id="paste-dm" className="scroll-mt-24">
         {paste.open ? <PasteDm paste={paste} desk={desk} /> : null}
       </div>
 
       {soldOnDesk.length > 0 ? (
         <p className="mt-3 text-xs text-amber-400">
-          {soldOnDesk.length} record{soldOnDesk.length === 1 ? "" : "s"} on the desk{" "}
+          {soldOnDesk.length} record{soldOnDesk.length === 1 ? "" : "s"} here{" "}
           {soldOnDesk.length === 1 ? "has" : "have"} already sold and{" "}
           {soldOnDesk.length === 1 ? "is" : "are"} left out.{" "}
           <button
@@ -557,38 +485,22 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
 
       {empty ? (
         <p className="mt-3 rounded-xl border border-dashed border-white/10 px-3 py-4 text-center text-sm text-neutral-400">
-          Nothing on the desk. Search for a record above, load a request or an
-          order from the list, or paste a buyer&rsquo;s DM.
+          No records yet. Search above, or paste the buyer&rsquo;s message.
         </p>
       ) : (
         <>
-          <p className="mt-3 text-sm text-white">
-            <span className="font-medium">{bundleKindSummary(saleRecords)}</span>{" "}
-            <span className="text-neutral-400">
-              · Subtotal ${saleTotals.subtotal}
-              {saleTotals.credit > 0 ? ` · Credit −$${saleTotals.credit}` : ""} ·
-              Shipping ${saleTotals.shipping}
-              {saleTotals.shippingDetail
-                ? ` (${saleTotals.shippingDetail})`
-                : saleTotals.shipping === 0 && !saleTotals.gearQuoted
-                  ? " (free)"
-                  : ""}{" "}
-              ·{" "}
-            </span>
-            <span className="font-semibold">Total ${saleTotals.total}</span>
-          </p>
           {/* Per-record agreed prices: blank = listed. The listed price
               stays put; a lower agreed price shows on the invoice as a
               discount off it. */}
-          <ul className="mt-3 max-h-56 space-y-1 overflow-y-auto pr-1 text-sm">
+          <ul className="mt-3 space-y-1.5 text-sm">
             {saleRecords.map((r) => {
               const agreed = deskPrices.get(r.id) ?? Number(r.price);
               const bad = parseMoney(salePrices[r.id] ?? "") === undefined;
+              const name = itemName(r.artist, r.title);
               return (
                 <li key={r.id} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate" title={`${r.artist} — ${r.title}`}>
-                    {r.artist} — {r.title}{" "}
-                    <span className="text-neutral-500">{itemSpecShort(r)}</span>
+                  <span className="min-w-0 flex-1 truncate" title={name}>
+                    {name} <span className="text-neutral-500">{itemSpecShort(r)}</span>
                   </span>
                   <span
                     className={`text-xs ${
@@ -607,16 +519,16 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
                       value={salePrices[r.id] ?? ""}
                       onChange={(e) => setSalePrice(r.id, e.target.value)}
                       placeholder={String(r.price)}
-                      aria-label={`Agreed price for ${r.artist} — ${r.title}`}
-                      title="Negotiated price for this sale — blank keeps the listed price. The invoice shows the listed price with the difference as a discount."
+                      aria-label={`Agreed price for ${name}`}
+                      title="The price agreed for this sale. Blank keeps the listed price. The invoice shows the listed price with the difference as a discount."
                       className={`w-16 px-2 py-1 ${inputClass} ${bad ? "border-red-400/60" : ""}`}
                     />
                   </span>
                   <button
                     type="button"
                     onClick={() => desk.removeFromDesk([r.id])}
-                    aria-label={`Take ${r.artist} — ${r.title} off the desk`}
-                    title="Take off the desk"
+                    aria-label={`Take ${name} off this sale`}
+                    title="Take off this sale"
                     className="px-1 text-neutral-500 transition hover:text-white"
                   >
                     ×
@@ -625,7 +537,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
               );
             })}
           </ul>
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <span className="text-neutral-400">Credit</span>
             <span className="inline-flex items-center gap-0.5">
               <span className="text-xs text-neutral-500">$</span>
@@ -636,7 +548,7 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
                 onChange={(e) => setSaleCredit(e.target.value)}
                 placeholder="0"
                 aria-label="Credit off the whole order"
-                title="Taken off the whole order — a make-good for an unavailable record, or a bundle deal. Shows on the PayPal invoice as a discount line; the reason goes in the note to the buyer."
+                title="Taken off the whole order: a make-good for an unavailable record, or a bundle deal. Shows on the PayPal invoice as a discount line; the reason goes in the note to the buyer."
                 className={`w-16 px-2 py-1 ${inputClass} ${
                   creditParsed === undefined || creditTooBig ? "border-red-400/60" : ""
                 }`}
@@ -670,25 +582,36 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
               <span className="text-xs text-neutral-500">blank = local pickup</span>
             </div>
           ) : null}
+          <p className="mt-3 border-t border-white/10 pt-3 text-sm text-neutral-400">
+            {bundleKindSummary(saleRecords)} · Subtotal ${saleTotals.subtotal}
+            {saleTotals.credit > 0 ? ` · Credit −$${saleTotals.credit}` : ""} · Shipping $
+            {saleTotals.shipping}
+            {saleTotals.shippingDetail
+              ? ` (${saleTotals.shippingDetail})`
+              : saleTotals.shipping === 0 && !saleTotals.gearQuoted
+                ? " (free)"
+                : ""}{" "}
+            · <span className="font-semibold text-white">Total ${saleTotals.total}</span>
+          </p>
           {termsError ? <p className="mt-2 text-xs text-red-400">{termsError}</p> : null}
           {deskInvoice ? (
             <p className="mt-2 text-xs text-amber-300">
-              On PayPal invoice {deskInvoice} — held until it&apos;s paid or
-              cancelled. To change the deal, cancel it under Awaiting payment
-              first, then hold or invoice again.
+              Already on PayPal invoice {deskInvoice}, held until it&apos;s
+              paid. To change this deal, use &ldquo;Change the deal&rdquo;
+              under More on its card: that cancels the invoice first.
             </p>
           ) : null}
         </>
       )}
 
-      {/* The buyer — typed any time, even before the records are on. */}
+      {/* The buyer: typed any time, even before the records are on. */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setSaleChannel((c) => (c === "email" ? "reddit" : "email"))}
           title={
             saleChannel === "email"
-              ? "Email buyer — their name and email go on the order. Click for a Reddit buyer."
+              ? "Email buyer: their name and email go on the order. Click for a Reddit buyer."
               : "Reddit buyer. Click if this buyer wrote in by email instead."
           }
           className="rounded-full border border-white/15 px-2 py-0.5 text-xs text-neutral-400 transition hover:border-white/40 hover:text-white"
@@ -718,114 +641,87 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
           {deskEmail && saleShowPhotos ? (
             <PhotoPicker records={saleRecords} selected={salePhotos} onChange={setSalePhotos} />
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={primaryButtonClass}
+              disabled={blocked}
+              onClick={sendDeskInvoice}
+              title={
+                needsBuyer
+                  ? "Type the buyer first"
+                  : deskEmail
+                    ? `Makes the PayPal invoice and emails ${deskEmail} the breakdown with the pay link, in one go`
+                    : "Makes the PayPal invoice and copies the message with the pay link, ready to paste into your chat"
+              }
+            >
+              {saleBusy === "invoice"
+                ? "Sending…"
+                : deskEmail
+                  ? `Send invoice · $${saleTotals.total}`
+                  : `Invoice + copy message · $${saleTotals.total}`}
+            </button>
             <button
               type="button"
               className={buttonClass}
-              onClick={copySaleReply}
+              disabled={blocked}
+              onClick={holdSelected}
               title={
-                payUrl
-                  ? "The breakdown with the PayPal payment link — paste it to the buyer"
-                  : "The breakdown, asking how to send the invoice. Create the PayPal invoice first and the reply carries its payment link."
+                needsBuyer
+                  ? "Type the buyer first"
+                  : `Keep these terms and hold the records for ${HOLD_HOURS} hours, without invoicing yet`
               }
             >
-              {isCopied("reply") ? "Copied!" : payUrl ? "Copy reply + payment link" : "Copy reply"}
+              {saleBusy === "hold" ? "Saving…" : `Save and hold ${HOLD_HOURS}h`}
             </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-neutral-400">
+            <span className="text-neutral-500">Or:</span>
             {deskEmail ? (
               <>
                 <button
                   type="button"
-                  className={buttonClass}
+                  className="underline underline-offset-2 transition hover:text-white disabled:opacity-40"
                   disabled={saleBusy !== null}
-                  onClick={emailSaleReply}
-                  title={`Send the breakdown to ${deskEmail} as orders@curiouserrecords.com`}
+                  onClick={emailQuote}
+                  title={`Email ${deskEmail} the breakdown without invoicing yet, in the same thread as their request`}
                 >
-                  {saleBusy === "email" ? "Sending…" : "Email reply"}
+                  {saleBusy === "email" ? "Sending…" : "Email the quote only"}
                 </button>
                 <button
                   type="button"
-                  className={buttonClass}
+                  className="underline underline-offset-2 transition hover:text-white disabled:opacity-40"
                   disabled={saleBusy !== null}
                   onClick={() => setSaleShowPhotos((v) => !v)}
                   aria-expanded={saleShowPhotos}
-                  title="Pick listing photos or upload new ones to attach to the emailed reply"
+                  title="Pick listing photos or upload new ones to attach to the email"
                 >
-                  {salePhotos.length ? `Photos (${salePhotos.length})` : "Photos"}
+                  {salePhotos.length ? `Photos (${salePhotos.length})` : "Attach photos"}
                 </button>
               </>
             ) : null}
             <button
               type="button"
-              className={buttonClass}
-              disabled={!saleBuyer.trim() || saleBusy !== null || !!termsError || !!deskInvoice}
-              onClick={holdSelected}
-              title={saleBuyer.trim() ? undefined : "Type the buyer first"}
+              className="underline underline-offset-2 transition hover:text-white"
+              onClick={copyQuote}
+              title={
+                payUrl
+                  ? "The breakdown with the PayPal pay link, to paste to the buyer"
+                  : "The breakdown without a pay link, to paste to the buyer"
+              }
             >
-              {saleBusy === "hold" ? "Holding…" : `Hold ${HOLD_HOURS}h`}
+              {isCopied("quote") ? "Copied!" : "Copy the quote"}
             </button>
             <button
               type="button"
-              className={buttonClass}
-              disabled={!saleBuyer.trim() || saleBusy !== null || !!termsError || !!deskInvoice}
-              onClick={createInvoice}
-              title={saleBuyer.trim() ? undefined : "Type the buyer first"}
-            >
-              {saleBusy === "invoice" ? "Creating…" : "PayPal invoice"}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
+              className="underline underline-offset-2 transition hover:text-white disabled:opacity-40"
               disabled={saleBusy !== null || !!termsError}
               onClick={markSelectedSold}
-              title="Paid some other way — mark these sold now"
+              title="They paid some other way: mark these sold now"
             >
-              {saleBusy === "sold" ? "Saving…" : "Mark sold"}
+              {saleBusy === "sold" ? "Saving…" : "Paid another way"}
             </button>
           </div>
-          {status ? <p className="mt-2 text-xs text-red-400">{status}</p> : null}
-          {invoice ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-emerald-400">
-                Invoice {invoice.id} · {invoice.status}
-                {saleEmail.trim() && !invoice.warning
-                  ? " — PayPal also emailed the buyer."
-                  : ""}
-                {invoice.warning ? "" : " Saved under Awaiting payment — safe to Clear."}
-              </span>
-              {invoice.url ? (
-                <>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-white/15 px-2 py-1 text-white transition hover:bg-white hover:text-black"
-                    onClick={copyInvoiceLink}
-                  >
-                    {isCopied("invoice-link") ? "Copied!" : "Copy payment link"}
-                  </button>
-                  <a
-                    href={invoice.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-neutral-400 underline hover:text-white"
-                  >
-                    Open ↗
-                  </a>
-                </>
-              ) : null}
-              {invoice.warning ? (
-                <span className="text-amber-400">
-                  {invoice.warning}{" "}
-                  <a
-                    href="https://www.paypal.com/invoices"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline"
-                  >
-                    PayPal dashboard ↗
-                  </a>
-                </span>
-              ) : null}
-            </div>
-          ) : null}
         </>
       )}
     </section>

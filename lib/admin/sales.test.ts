@@ -4,8 +4,12 @@ import assert from "node:assert/strict";
 import type { OrderRequest } from "../supabase.ts";
 import {
   finishedRequests,
+  offerText,
+  paidDmText,
   parseMoney,
   partlySoldRequests,
+  quoteTotals,
+  reminderText,
   requestProgress,
   saleItem,
   salePrice,
@@ -13,7 +17,7 @@ import {
   soldPatch,
   unsellPlan,
 } from "./sales.ts";
-import { DAY, iso, order, rec, shipment } from "./fixtures.ts";
+import { DAY, gear, iso, order, rec, shipment } from "./fixtures.ts";
 
 const NOW = Date.parse("2026-09-13T12:00:00Z");
 const at = new Date(NOW);
@@ -173,4 +177,77 @@ test("sale reply: once the invoice is out, the reply carries its payment link", 
   assert.ok(email.endsWith(payUrl));
   // No link yet (or a blank one): the reply still asks how to send it.
   assert.match(saleReplyText({ ...base, buyer: "amy", payUrl: " " }), /Reply with your PayPal email/);
+});
+
+test("sale reply: what the buyer reads has no long dashes and spells out Goods & Services", () => {
+  const text = saleReplyText({
+    lines: ["1. A — B — $30", "2. C — D — $20"],
+    subtotal: 50,
+    credit: 0,
+    shipping: 6,
+    total: 56,
+    buyer: "amy",
+  });
+  assert.match(text, /1\. A · B · \$30\n2\. C · D · \$20/);
+  assert.match(text, /PayPal Goods & Services invoice/);
+  assert.doesNotMatch(text, /—|G&S/);
+  // Someone known only by their address isn't greeted with it.
+  const byAddress = saleReplyText({
+    lines: [],
+    subtotal: 0,
+    credit: 0,
+    shipping: 0,
+    total: 0,
+    buyer: "jane@example.com",
+    email: "jane@example.com",
+  });
+  assert.match(byAddress, /^Hi! /);
+});
+
+test("quote totals: agreed prices, the credit, and an equipment quote on top", () => {
+  const a = rec({ id: 1, price: 30 });
+  const b = rec({ id: 2, price: 40, negotiated_price: 35 });
+  const plain = quoteTotals([a, b]);
+  assert.equal(plain.subtotal, 65);
+  assert.equal(plain.total, plain.subtotal + plain.shipping);
+
+  const dealt = quoteTotals([a, b], { prices: new Map([[1, 20]]), credit: 5 });
+  assert.equal(dealt.subtotal, 55);
+  assert.equal(dealt.total, 55 - 5 + dealt.shipping);
+
+  const deck = gear({ id: 3, price: 400 });
+  const unquoted = quoteTotals([a, deck]);
+  assert.equal(unquoted.gearQuoted, true);
+  const quoted = quoteTotals([a, deck], { gearShipping: 45 });
+  assert.equal(quoted.shipping, unquoted.shipping + 45);
+  assert.equal(quoted.total, unquoted.total + 45);
+  assert.match(quoted.shippingDetail, /\$45 equipment$/);
+  assert.equal(quoted.shippingNote, null);
+});
+
+test("reminder: the total, where to pay, and an easy way out", () => {
+  const one = reminderText({ buyer: "amy", total: 36, count: 1, payUrl: "https://pay.example/x" });
+  assert.match(one, /^Hi u\/amy!\n\nJust checking in on the invoice for \$36\. It's still set aside/);
+  assert.match(one, /You can pay here:\nhttps:\/\/pay\.example\/x/);
+  assert.match(one, /put it back on the shelf/);
+  const many = reminderText({ buyer: "Jane Doe", email: "jane@example.com", total: 80, count: 3 });
+  assert.match(many, /^Hi Jane!/);
+  assert.match(many, /They're still set aside for you\. The PayPal invoice is in your email\./);
+  assert.match(many, /put them back on the shelf/);
+  assert.doesNotMatch(one + many, /—/);
+});
+
+test("next in line: told what came free and how long it's held", () => {
+  const dm = offerText({ buyer: "bo", titles: ["A · B", "C · D", "E · F"], holdHours: 48 });
+  assert.match(dm, /^Hi u\/bo!\n\nGood news: A · B, C · D and E · F have come free/);
+  assert.match(dm, /They're on hold for you for 48 hours\. Reply here if you still want them/);
+  const email = offerText({ buyer: "Cy", email: "cy@example.com", titles: [], holdHours: 48 });
+  assert.match(email, /Good news: what you asked about has come free/);
+  assert.match(email, /Reply to this email if you still want it/);
+});
+
+test("paid, on Reddit: a short thank-you to paste, with the ship day when shipping is paused", () => {
+  const dm = paidDmText({ buyer: "u/bo", titles: ["A · B"] });
+  assert.match(dm, /^Hi u\/bo!\n\nGot your payment for A · B\. Thank you! I'll get it packed up/);
+  assert.match(paidDmText({ buyer: "bo", titles: [], shipsOn: "Thursday, Dec 10" }), /your order\. Thank you! It'll ship Thursday, Dec 10,/);
 });

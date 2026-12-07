@@ -6,7 +6,7 @@ import { placeOrder, type OrderTarget } from "./admin/orders-db.ts";
 
 // A "Request to buy" puts what it asks for on hold straight away, the same
 // 48-hour hold the sale desk places, so the shop stops offering it and the
-// order shows under Awaiting payment. First come, first served: whatever
+// order shows as a card on the Sell page. First come, first served: whatever
 // another buyer already has is left alone and reported as pending, and
 // that buyer is next in line.
 

@@ -24,46 +24,25 @@ export type TodayGroup = {
 const pl = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export function todayGroups(w: Worklist): TodayGroup[] {
-  const waiting = Math.max(0, w.openOrders - w.expiredHolds - w.staleInvoices);
   const groups: Omit<TodayGroup, "count">[] = [
     {
       key: "sell",
       label: "Sell",
       href: "/admin/sell",
+      // The Sell page's own two lists, so this count is its badge.
       rows: [
         {
-          key: "requests",
-          n: w.newRequests,
-          label: pl(w.newRequests, "new request", "new requests"),
-          href: "/admin/sell#requests",
-          urgent: true,
-        },
-        {
-          key: "messages",
-          n: w.newMessages,
-          label: pl(w.newMessages, "new message", "new messages"),
-          href: "/admin/sell#messages",
-          urgent: true,
-        },
-        {
-          key: "expired",
-          n: w.expiredHolds,
-          label: pl(w.expiredHolds, "hold expired", "holds expired"),
-          href: "/admin/sell#open-orders",
-          urgent: true,
-        },
-        {
-          key: "stale",
-          n: w.staleInvoices,
-          label: pl(w.staleInvoices, "invoice unpaid 24h+", "invoices unpaid 24h+"),
-          href: "/admin/sell#open-orders",
+          key: "yourMove",
+          n: w.yourMove,
+          label: pl(w.yourMove, "sale waiting on you", "sales waiting on you"),
+          href: "/admin/sell#your-move",
           urgent: true,
         },
         {
           key: "waiting",
-          n: waiting,
-          label: pl(waiting, "order awaiting payment", "orders awaiting payment"),
-          href: "/admin/sell#open-orders",
+          n: w.theirMove,
+          label: pl(w.theirMove, "sale waiting on the buyer", "sales waiting on the buyer"),
+          href: "/admin/sell#waiting",
           waiting: true,
         },
       ],

@@ -116,7 +116,7 @@ export function paymentReceivedText(a: {
   const when = a.shipsOn
     ? `It'll ship ${a.shipsOn}`
     : "I'll get it packed up and shipped in the next couple of days";
-  return `${replyGreeting(a.name)}Got your payment for ${what} — thank you! ${when}, and PayPal will email you the tracking number once it's on its way.\n\n— Curiouser Records`;
+  return `${replyGreeting(a.name)}Got your payment for ${what}. Thank you! ${when}, and PayPal will email you the tracking number once it's on its way.\n\nCuriouser Records`;
 }
 
 // The newest outbound message filed against an order, or null.

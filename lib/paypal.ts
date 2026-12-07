@@ -80,7 +80,7 @@ export function invoiceTerms(items: { kind?: ItemKind | null }[]): string {
   const parts: string[] = [];
   if (n.record || (!n.poster && !n.gear)) {
     parts.push(
-      "All records are graded to the Goldmine standard — media and sleeve grades are listed per item. " +
+      "All records are graded to the Goldmine standard. Media and sleeve grades are listed per item. " +
         "Shipped via USPS Media Mail from Phoenix, AZ, outside the jacket in a proper LP mailer. " +
         `Shipping is $${SHIPPING_PER_PARCEL} for 1–2 records and free on ${FREE_SHIPPING_MIN} or more.`
     );

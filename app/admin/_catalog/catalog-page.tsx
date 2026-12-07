@@ -572,7 +572,7 @@ export function CatalogPage() {
     const buyer = holdBuyerInput.trim().replace(/^u\//, "");
     if (!buyer) return;
     // Same path as the desk's hold: the order is what lists it under the
-    // Sell page's Awaiting payment.
+    // Sell page as a card.
     if (!(await placeOrder([r], buyer, "held"))) return;
     const ok = await updateRecord(r.id, {
       hold_buyer: buyer,
@@ -1049,13 +1049,13 @@ export function CatalogPage() {
                 </span>{" "}
                 <span className="text-neutral-400">
                   picked for the weekly post — adjust with the Sel checkboxes.
-                  The sale desk is untouched.
+                  The sale you are putting together is untouched.
                 </span>
               </p>
               <button
                 type="button"
                 onClick={clearWeeklyPicks}
-                title="Drop the weekly picks and go back to selecting for the sale desk"
+                title="Drop the weekly picks and go back to selecting for a sale"
                 className="text-xs text-neutral-500 underline transition hover:text-white"
               >
                 Clear picks
@@ -1080,7 +1080,7 @@ export function CatalogPage() {
                 type="button"
                 onClick={() => setSelectionMode("sale")}
                 className={buttonClass}
-                title="Keep these picks for the Reddit page and hand the Sel checkboxes back to the sale desk"
+                title="Keep these picks for the Reddit page and hand the Sel checkboxes back to selecting for a sale"
               >
                 Done picking
               </button>
@@ -1097,7 +1097,7 @@ export function CatalogPage() {
                   {saleRecords.length} record{saleRecords.length === 1 ? "" : "s"}
                 </span>{" "}
                 <span className="text-neutral-400">
-                  on the sale desk · Subtotal ${saleTotals.subtotal}
+                  picked for a sale · Subtotal ${saleTotals.subtotal}
                   {saleSoldCount > 0
                     ? ` · ${saleSoldCount} already sold`
                     : ""}
@@ -1107,9 +1107,9 @@ export function CatalogPage() {
                 <Link
                   href="/admin/sell#sale-desk"
                   className={buttonClass}
-                  title="Copy the reply, hold, mark sold or invoice these on the Sell page"
+                  title="Send the invoice, hold or mark these sold on the Sell page"
                 >
-                  Open sale desk
+                  Open the sale
                 </Link>
                 <button
                   type="button"
@@ -1145,7 +1145,7 @@ export function CatalogPage() {
                       title={
                         picking
                           ? "Pick/unpick all records in the current search for the weekly post"
-                          : "Select/deselect all records in the current search for the sale desk"
+                          : "Select/deselect all records in the current search for a sale"
                       }
                       checked={
                         filteredRecords.length > 0 &&
@@ -1768,7 +1768,7 @@ export function CatalogPage() {
                               href="/admin/sell#open-orders"
                               className="self-start text-neutral-500 underline underline-offset-2 transition hover:text-white"
                             >
-                              On invoice {r.paypal_invoice_id} — cancel it under Awaiting payment on Sell
+                              On invoice {r.paypal_invoice_id} , cancel it from its card on Sell
                             </Link>
                           ) : (
                             <button
@@ -1819,7 +1819,7 @@ export function CatalogPage() {
                             setHoldEditId(r.id);
                             setHoldBuyerInput(r.hold_buyer ?? "");
                           }}
-                          title={`Reserve for a buyer for ${HOLD_HOURS} hours — the public card shows On hold, and the hold lists under Awaiting payment on the Sell page`}
+                          title={`Reserve for a buyer for ${HOLD_HOURS} hours — the public card shows On hold, and the hold shows as a card on the Sell page`}
                           className="text-xs text-neutral-500 underline underline-offset-2 transition hover:text-white"
                         >
                           Hold…

@@ -1,5 +1,5 @@
 import type { DbRecord, Order, OrderRequest, Shipment } from "../supabase.ts";
-import type { BundleItem } from "../records.ts";
+import { bundleBreakdown, type BundleItem } from "../records.ts";
 import { kindOf } from "../items.ts";
 
 // The sale side of the admin: what a mark-sold writes and what it
@@ -171,14 +171,58 @@ export function unsellPlan(
   };
 }
 
-// The sale-desk reply to a buyer: the quote, then how to pay. Once the
-// invoice is out (`payUrl`), the reply carries its payment link. Before
-// that, a Reddit buyer is asked for a PayPal email; an email buyer already
-// gave one, so the invoice goes to the address the reply is sent to.
+// What a sale comes to at the terms in hand: each record at its agreed
+// price, the credit, and the per-kind shipping with any equipment quote
+// on top (the shop charges $0 for equipment on a request). The desk, the
+// one-click invoice and the messages to the buyer all read these figures.
+export function quoteTotals(
+  recs: DbRecord[],
+  terms: { prices?: Map<number, number>; credit?: number; gearShipping?: number } = {}
+) {
+  const b = bundleBreakdown(
+    recs.map((r) => saleItem(r, terms.prices?.get(r.id))),
+    terms.credit ?? 0
+  );
+  const gear = terms.gearShipping ?? 0;
+  if (!b.gearQuoted || gear === 0) return b;
+  const q = b.shippingQuote;
+  const parts = [
+    q.counts.record > 0 ? (q.records === 0 ? "free on 3+ records" : `$${q.records} records`) : "",
+    q.counts.poster > 0 ? `$${q.posters} poster tube` : "",
+    `$${gear} equipment`,
+  ].filter(Boolean);
+  return {
+    ...b,
+    shipping: b.shipping + gear,
+    total: b.total + gear,
+    shippingDetail: parts.length > 1 ? parts.join(" + ") : "",
+    shippingNote: null,
+  };
+}
+
+// How a message opens: an email buyer by first name, a Reddit buyer by
+// handle. A buyer known only by their address gets a plain "Hi!".
+function greet(buyer: string, byEmail: boolean) {
+  const name = buyer.trim().replace(/^u\//, "");
+  if (!name || (byEmail && name.includes("@"))) return "Hi!";
+  return byEmail ? `Hi ${name.split(/\s+/)[0]}!` : `Hi u/${name}!`;
+}
+
+const SIGN_OFF = "Curiouser Records";
+const PAYPAL = "Payment is a PayPal Goods & Services invoice, and I cover the fee.";
+const ON_HOLD = "Everything is on hold for you until it's paid.";
+
+// The message that goes with a sale's figures: the quote, then how to
+// pay. Once the invoice is out the message carries its payment link
+// (`payUrl`), or, for an email buyer whose link didn't come back, says
+// PayPal has emailed it (`invoiced`). Before that, a Reddit buyer is
+// asked for a PayPal email; an email buyer already gave one, so the
+// invoice goes to the address the message is sent to.
 export function saleReplyText(a: {
   buyer: string;
   email?: string | null;
   payUrl?: string | null; // the live invoice's payment link, once there is one
+  invoiced?: boolean; // the invoice is out, link or no link
   lines: string[];
   subtotal: number;
   credit: number;
@@ -189,23 +233,78 @@ export function saleReplyText(a: {
   total: number;
 }): string {
   const byEmail = Boolean(a.email?.trim());
-  const name = a.buyer.trim().replace(/^u\//, "");
-  const hi = name ? (byEmail ? `Hi ${name}!` : `Hi u/${name}!`) : "Hi!";
+  const hi = greet(a.buyer, byEmail);
   const note = (a.creditNote ?? "").trim();
   const creditLine =
     a.credit > 0 ? `\nCredit: −$${a.credit}${note ? ` (${note})` : ""}` : "";
   const payUrl = a.payUrl?.trim();
   const pay = payUrl
     ? byEmail
-      ? `Payment is a PayPal G&S invoice — I cover the fee. PayPal has emailed it to this address, and you can also pay here:\n${payUrl}`
-      : `Payment is a PayPal G&S invoice — I cover the fee. Here's your payment link:\n${payUrl}`
-    : byEmail
-      ? "Payment is a PayPal G&S invoice — I cover the fee. I'll send it to this email address once you confirm the list."
-      : "Payment is PayPal G&S invoice — I cover the fee. Reply with your PayPal email and I'll send the invoice there, or I can post a payment link here.";
+      ? `${PAYPAL} ${ON_HOLD} PayPal has emailed it to this address, and you can also pay here:\n${payUrl}`
+      : `${PAYPAL} ${ON_HOLD} Here's your payment link:\n${payUrl}`
+    : a.invoiced && byEmail
+      ? `${PAYPAL} PayPal has emailed it to this address. ${ON_HOLD}`
+      : byEmail
+        ? `${PAYPAL} I'll send it to this email address once you confirm the list.`
+        : `${PAYPAL} Reply with your PayPal email and I'll send the invoice there, or I can post a payment link here.`;
   const detail = a.shippingDetail ?? (a.shipping === 0 ? "free on 3+ records" : "");
-  return `${hi} Here's the breakdown for what you asked about:\n\n${a.lines.join(
+  // The shop's own lines join their parts with long dashes (the DM reader
+  // depends on that); what goes to a buyer reads plainer with dots.
+  const lines = a.lines.map((l) => l.replace(/ — /g, " · "));
+  return `${hi} Here's the breakdown for what you asked about:\n\n${lines.join(
     "\n"
   )}\n\nSubtotal: $${a.subtotal}${creditLine}\nShipping: $${a.shipping}${
     detail ? ` (${detail})` : ""
   }${a.shippingNote ? `\n${a.shippingNote}` : ""}\nTotal: $${a.total}\n\n${pay}`;
+}
+
+const listed = (titles: string[], none: string) =>
+  titles.length === 0
+    ? none
+    : titles.length === 1
+      ? titles[0]
+      : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+
+// A nudge about an invoice nobody has paid: the total, the link, and an
+// easy way out, so a buyer who changed their mind says so.
+export function reminderText(a: {
+  buyer: string;
+  email?: string | null;
+  total: number;
+  payUrl?: string | null;
+  count: number; // how many items are set aside
+}): string {
+  const byEmail = Boolean(a.email?.trim());
+  const one = a.count <= 1;
+  const payUrl = a.payUrl?.trim();
+  const where = payUrl
+    ? `You can pay here:\n${payUrl}`
+    : "The PayPal invoice is in your email.";
+  return `${greet(a.buyer, byEmail)}\n\nJust checking in on the invoice for $${a.total}. ${one ? "It's" : "They're"} still set aside for you. ${where}\n\nIf you've changed your mind, no problem. Just let me know and I'll put ${one ? "it" : "them"} back on the shelf.\n\n${SIGN_OFF}`;
+}
+
+// To the next buyer in line when the one ahead of them falls through:
+// it's theirs now, on hold, and all they have to do is say yes.
+export function offerText(a: {
+  buyer: string;
+  email?: string | null;
+  titles: string[];
+  holdHours: number;
+}): string {
+  const byEmail = Boolean(a.email?.trim());
+  const one = a.titles.length <= 1;
+  return `${greet(a.buyer, byEmail)}\n\nGood news: ${listed(a.titles, "what you asked about")} ${one ? "has" : "have"} come free, and you were next in line. ${one ? "It's" : "They're"} on hold for you for ${a.holdHours} hours. Reply ${byEmail ? "to this email" : "here"} if you still want ${one ? "it" : "them"} and I'll send the invoice.\n\n${SIGN_OFF}`;
+}
+
+// "Got your payment", for a buyer the shop can't email: pasted into their
+// Reddit chat. Email buyers get paymentReceivedText (messages.ts).
+export function paidDmText(a: {
+  buyer: string;
+  titles: string[];
+  shipsOn?: string | null; // the shipping-pause day, when one is active
+}): string {
+  const when = a.shipsOn
+    ? `It'll ship ${a.shipsOn}`
+    : "I'll get it packed up and shipped in the next couple of days";
+  return `${greet(a.buyer, false)}\n\nGot your payment for ${listed(a.titles, "your order")}. Thank you! ${when}, and PayPal will send you the tracking number once it's on its way.`;
 }

@@ -1,26 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { DbRecord, OrderRequest, ShopMessage, ShopMessageStatus } from "@/lib/supabase";
-import { matchLines, parseOrderText } from "@/lib/order-parse";
-import {
-  bodyText,
-  messageSummary,
-  replyGreeting,
-  replySubject,
-  type LooseThread,
-} from "@/lib/admin/messages";
+import { useState } from "react";
+import type { DbRecord, ShopMessage, ShopMessageStatus } from "@/lib/supabase";
+import { bodyText, messageSummary, replyGreeting } from "@/lib/admin/messages";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 import { PhotoPicker } from "../_shell/photo-picker";
 import { Pill } from "../_shell/primitives";
-import { buttonClass, inputClass, timeAgo } from "../_shell/ui";
-import type { PasteDmState } from "./paste-dm";
-import type { Desk } from "./use-desk";
+import { buttonClass, inputClass, primaryButtonClass, timeAgo } from "../_shell/ui";
 
-// Mail on the Sell page: the status writes, the thread display and reply
-// box every conversation card shares, and the card for mail that belongs
-// to no open request.
+// Mail on the Sell page: the status writes, and the thread display and
+// reply box every sale's card shares.
 
 // Mark mail read, or archive it (with an Undo that puts each message back
 // as it was).
@@ -193,7 +183,7 @@ export function ReplyBox({
       <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
-          className={buttonClass}
+          className={primaryButtonClass}
           disabled={!draft.trim() || busy}
           onClick={send}
         >
@@ -209,179 +199,3 @@ export function ReplyBox({
 
 export const photoNote = (photos: PhotoAttachment[]) =>
   photos.length ? ` with ${photos.length} photo${photos.length === 1 ? "" : "s"}` : "";
-
-// Mail from one sender that isn't part of an open request: a question, a
-// reply after the sale, an order typed straight into an email.
-export function MailCard({
-  thread,
-  desk,
-  paste,
-  deskRecords,
-}: {
-  thread: LooseThread<ShopMessage>;
-  desk: Desk;
-  paste: PasteDmState;
-  deskRecords: DbRecord[];
-}) {
-  const {
-    supabase,
-    records,
-    orderRequests,
-    setMessages,
-    sendShopEmail,
-    pushToast,
-    setSaleBuyer,
-    setSaleEmail,
-    setSaleChannel,
-  } = useAdmin();
-  const mail = useMail();
-  const [replyOpen, setReplyOpen] = useState(false);
-  const latest = thread.latestIn;
-  const who = thread.name || thread.email;
-  const inbound = thread.messages.filter((m) => m.direction === "in");
-  const replied = inbound.every((m) => m.status === "replied");
-
-  // Photos offered on a reply: the records the latest message names, plus
-  // whatever is on the desk.
-  const replyRecords = useMemo(() => {
-    if (!replyOpen) return [] as DbRecord[];
-    const named = matchLines(parseOrderText(bodyText(latest)), records).flatMap((row) =>
-      row.status === "matched" && row.match ? [row.match] : []
-    );
-    const seen = new Set<number>();
-    return [...named, ...deskRecords].filter((r) =>
-      seen.has(r.id) ? false : (seen.add(r.id), true)
-    );
-  }, [replyOpen, latest, records, deskRecords]);
-
-  function openReply() {
-    setReplyOpen(true);
-    void mail.markRead(inbound);
-  }
-
-  async function sendReply(text: string, photos: PhotoAttachment[]) {
-    const ok = await sendShopEmail({
-      to: latest.from_email,
-      subject: replySubject(latest.subject),
-      text,
-      inReplyTo: latest.message_id,
-      messageId: latest.id,
-      requestId: latest.request_id,
-      attachments: photos.map(({ url, filename }) => ({ url, filename })),
-    });
-    if (!ok) return false;
-    setMessages((prev) =>
-      prev.map((x) => (x.id === latest.id ? { ...x, status: "replied" } : x))
-    );
-    setReplyOpen(false);
-    pushToast("success", `Reply sent to ${latest.from_email}${photoNote(photos)} ✓`);
-    return true;
-  }
-
-  // Put the records this mail is about on the desk: through its saved
-  // request when a ref code matched one, else by reading the body like a
-  // pasted DM. The sender becomes the desk's email buyer either way.
-  async function loadIntoDesk() {
-    const m = [...inbound].reverse().find((x) => x.request_id != null) ?? latest;
-    const seedBuyer = () => {
-      setSaleChannel("email");
-      setSaleEmail((prev) => (prev.trim() ? prev : m.from_email));
-      if (m.from_name) {
-        const name = m.from_name;
-        setSaleBuyer((prev) => (prev.trim() ? prev : name));
-      }
-    };
-    if (m.request_id != null) {
-      let req = orderRequests.find((r) => r.id === m.request_id) ?? null;
-      if (!req) {
-        const { data } = await supabase
-          .from("order_requests")
-          .select("*")
-          .eq("id", m.request_id)
-          .maybeSingle();
-        req = (data as OrderRequest | null) ?? null;
-      }
-      if (req) {
-        if (await desk.loadRequest(req)) seedBuyer();
-        return;
-      }
-    }
-    paste.parseMessage(m);
-    seedBuyer();
-  }
-
-  return (
-    <div
-      className={`rounded-2xl border bg-white/5 p-4 ${
-        thread.newCount > 0 ? "border-amber-400/30" : "border-white/10"
-      }`}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium text-white">{who}</span>
-        {thread.name ? (
-          <a
-            href={`mailto:${thread.email}`}
-            className="text-sm text-sky-300 underline-offset-2 hover:underline"
-          >
-            {thread.email}
-          </a>
-        ) : null}
-        <Pill tone="sky">email</Pill>
-        {thread.newCount > 0 ? (
-          <Pill tone="amber">{thread.newCount} new</Pill>
-        ) : replied ? (
-          <Pill tone="green">replied</Pill>
-        ) : null}
-        {latest.ref_code ? (
-          <span className="font-mono text-xs text-amber-300" title="Ref code in the message">
-            {latest.ref_code}
-          </span>
-        ) : null}
-        <span className="ml-auto text-xs text-neutral-500">{timeAgo(latest.received_at)}</span>
-      </div>
-      <Thread messages={thread.messages} buyer={who} />
-      {replyOpen ? (
-        <ReplyBox
-          to={latest.from_email}
-          name={thread.name}
-          records={replyRecords}
-          onSend={sendReply}
-          onCancel={() => setReplyOpen(false)}
-        />
-      ) : null}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {replyOpen ? null : (
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={openReply}
-            title={`Email ${latest.from_email} as orders@curiouserrecords.com`}
-          >
-            {replied ? "Reply again" : "Reply"}
-          </button>
-        )}
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={loadIntoDesk}
-          title="Find the records this mail is about and put them on the sale desk"
-        >
-          Load into sale desk
-        </button>
-        {thread.newCount > 0 ? (
-          <button type="button" className={buttonClass} onClick={() => mail.markRead(inbound)}>
-            Mark read
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={() => mail.archive(inbound, who)}
-          title="Done with this mail — it moves to Closed"
-        >
-          Archive
-        </button>
-      </div>
-    </div>
-  );
-}
