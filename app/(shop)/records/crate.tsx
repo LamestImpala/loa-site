@@ -17,7 +17,7 @@ import {
 import { itemName } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
-import { BundleToggle, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
+import { BundleToggle, HeldRequest, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
 import Crate3D from "./crate-3d";
 import { StackedName } from "./stacked-name";
 import type { CrateItem } from "./crate-scene";
@@ -427,10 +427,7 @@ export default function Crate({
             Sold: gone down the rabbit hole
           </button>
         ) : held ? (
-          <p className="record-hold-note">
-            On hold. The White Rabbit&rsquo;s watch is ticking. Check back in case
-            it falls through.
-          </p>
+          <HeldRequest onRequest={() => onBuy(current)} />
         ) : SELLER_INFO.redditUsername ? (
           <>
             <BundleToggle

@@ -10,7 +10,10 @@ import {
   quotedGearShipping,
   pickOrder,
   recentlyPaid,
+  heldOrderFor,
   requestForOrder,
+  requestStanding,
+  waitingRequests,
 } from "./orders.ts";
 import { DAY, gear, invoice, iso, order, rec } from "./fixtures.ts";
 
@@ -76,6 +79,55 @@ test("an order fulfils the first open request whose records it covers", () => {
   assert.equal(requestForOrder([1, 2], requests)?.id, 3);
   assert.equal(requestForOrder([1, 2, 3], requests)?.id, 2);
   assert.equal(requestForOrder([5], requests), null);
+});
+
+test("two buyers after one record: the order gets its own buyer's request", () => {
+  const second = { ...request(2, "new", [1]), buyer_email: "b@x.com", buyer_name: "Bo" };
+  const first = { ...request(1, "loaded", [1]), buyer_email: "a@x.com", buyer_name: "Amy" };
+  const dm = { ...request(3, "new", [1]), buyer_username: "cal" };
+  const requests = [dm, second, first]; // newest first, as loaded
+  assert.equal(requestForOrder([1], requests, { name: "Amy", email: "a@x.com" })?.id, 1);
+  assert.equal(requestForOrder([1], requests, { name: "bo" })?.id, 2, "by name alone");
+  assert.equal(requestForOrder([1], requests, { name: "u/Cal" })?.id, 3);
+  assert.equal(requestForOrder([1], requests, { name: "someone" })?.id, 3, "else the newest");
+});
+
+test("where a request stands: held, waiting, lapsed, free", () => {
+  const first = { ...request(1, "new", [1, 2, 3, 4, 5]), buyer_email: "a@x.com" };
+  const second = { ...request(2, "new", [1, 4]), buyer_email: "b@x.com", created_at: "2" };
+  const byId = new Map(
+    [
+      rec({ id: 1, order_id: 10, hold_until: iso(NOW + DAY) }),
+      rec({ id: 2, order_id: 10, hold_until: iso(NOW - 1) }),
+      rec({ id: 3, order_id: 11, hold_until: iso(NOW + DAY) }),
+      rec({ id: 4 }),
+      rec({ id: 5, sold: true }),
+    ].map((r) => [r.id, r])
+  );
+  const held = order({ id: 10, status: "held", request_id: 1, buyer_email: "a@x.com" });
+  const orders = new Map<number, Order>([
+    [10, held],
+    [11, order({ id: 11, status: "invoiced", request_id: 9, buyer_email: "c@x.com" })],
+  ]);
+  assert.deepEqual(requestStanding(first, byId, orders, NOW), {
+    held: [1],
+    lapsed: [2],
+    waiting: [3],
+    free: [4],
+  });
+  assert.deepEqual(requestStanding(second, byId, orders, NOW), {
+    held: [],
+    lapsed: [],
+    waiting: [1],
+    free: [4],
+  });
+  // Their own invoice isn't a hold to report.
+  const invoiced = new Map([[10, { ...held, status: "invoiced" as const }]]);
+  assert.deepEqual(requestStanding({ ...first, record_ids: [1] }, byId, invoiced, NOW).held, []);
+
+  assert.equal(heldOrderFor(first, [...orders.values()])?.id, 10);
+  assert.equal(heldOrderFor(second, [...orders.values()]), null, "dismissing a backup releases nothing");
+  assert.deepEqual(waitingRequests([1], held, [second, first]).map((r) => r.id), [2]);
 });
 
 test("open orders: held ones need a live hold, invoiced ones outlive their records", () => {

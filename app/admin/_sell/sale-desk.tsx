@@ -214,8 +214,13 @@ export function SaleDesk({ desk, paste }: { desk: Desk; paste: PasteDmState }) {
   // The saved request these desk records came from, for the ref code in
   // an emailed reply's subject.
   const deskRequest = useMemo(
-    () => requestForOrder(saleRecords.map((r) => r.id), orderRequests),
-    [saleRecords, orderRequests]
+    () =>
+      requestForOrder(
+        saleRecords.map((r) => r.id),
+        orderRequests,
+        { name: saleBuyer, email: deskEmail }
+      ),
+    [saleRecords, orderRequests, saleBuyer, deskEmail]
   );
 
   function saleReply() {

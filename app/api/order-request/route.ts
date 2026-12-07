@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase, type ItemDetails, type ItemKind } from "@/lib/supabase";
 import { serviceSupabase } from "@/lib/supabase-service";
@@ -9,6 +10,8 @@ import {
   parseOrderRequestBody,
 } from "@/lib/order-request";
 import { saveOrderRequest } from "@/lib/order-request-db";
+import { holdForRequest, type RequestHold } from "@/lib/order-request-hold";
+import { itemPath } from "@/lib/items";
 import { clientIp, visitorHash, visitorSecret } from "@/lib/rate-limit";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { fetchShippingPause } from "@/lib/shipping-pause";
@@ -21,7 +24,12 @@ import { fetchShippingPause } from "@/lib/shipping-pause";
 // validate_order_request trigger then keeps listed/unsold ids only,
 // recomputes the totals and holds a shop-wide hourly cap as a backstop.
 //
-// The row is saved before answering. An email request then sends two
+// Once saved, the request holds what it asks for (order-request-hold.ts)
+// and the shop's cached pages are dropped, so the next visitor sees it on
+// hold. Anything another buyer already has comes back as `pending`: the
+// request is kept and the page says the buyer is next in line.
+//
+// The row and the hold are saved before answering. An email request then sends two
 // emails after the response (admin notification, buyer confirmation),
 // best-effort — the request is in the admin Inbox either way. A Reddit
 // request sends none; the buyer's DM is the message.
@@ -46,7 +54,21 @@ export async function POST(req: NextRequest) {
   const refCode = (body.channel === "reddit" && body.refCode) || makeRefCode();
   const saved = await saveOrderRequest(db, body, { refCode, visitor });
   if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status });
-  if (body.channel !== "email") return NextResponse.json({ refCode });
+
+  // Best-effort: a request whose hold failed is still a request.
+  let hold: RequestHold = { heldIds: [], pendingIds: [], records: [] };
+  try {
+    hold = await holdForRequest(
+      db,
+      { id: saved.id, recordIds: saved.recordIds, visitor },
+      body
+    );
+    if (hold.heldIds.length > 0) showHold(hold);
+  } catch (e) {
+    console.error("order-request: hold failed:", e instanceof Error ? e.message : e);
+  }
+  const answer = { refCode, pending: hold.pendingIds };
+  if (body.channel !== "email") return NextResponse.json(answer);
 
   const { recordIds, buyerName, buyerEmail, message } = body;
   after(async () => {
@@ -70,6 +92,7 @@ export async function POST(req: NextRequest) {
       return;
     }
     const items = data.map((r) => ({
+      id: r.id as number,
       kind: r.kind as ItemKind,
       artist: r.artist as string,
       title: r.title as string,
@@ -79,7 +102,16 @@ export async function POST(req: NextRequest) {
       details: r.details as ItemDetails | null,
       price: Number(r.price),
     }));
-    const args = { refCode, buyerName, buyerEmail, message, items, shippingPause };
+    const args = {
+      refCode,
+      buyerName,
+      buyerEmail,
+      message,
+      items,
+      shippingPause,
+      held: items.filter((r) => hold.heldIds.includes(r.id)),
+      pending: items.filter((r) => hold.pendingIds.includes(r.id)),
+    };
     const [admin, buyer] = await Promise.all([
       sendEmail(adminNotificationEmail(args)),
       sendEmail(buyerConfirmationEmail(args)),
@@ -88,5 +120,15 @@ export async function POST(req: NextRequest) {
     if (!buyer.ok) console.error("order-request: buyer email failed:", buyer.error);
   });
 
-  return NextResponse.json({ refCode });
+  return NextResponse.json(answer);
+}
+
+// Drop the cached pages that still show these as available: the three
+// lists and each item's own page. These are the routes the proxy rewrites
+// the shop's addresses to.
+function showHold(hold: RequestHold) {
+  for (const path of ["/records", "/records/posters", "/records/equipment"]) revalidatePath(path);
+  for (const r of hold.records) {
+    if (hold.heldIds.includes(r.id)) revalidatePath(`/records${itemPath(r)}`);
+  }
 }

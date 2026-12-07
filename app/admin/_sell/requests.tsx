@@ -5,6 +5,7 @@ import { itemSpecShort } from "@/lib/items";
 import type { DbRecord, OrderRequest, ShopMessage } from "@/lib/supabase";
 import { recordFlags } from "@/lib/order-parse";
 import { requestProgress } from "@/lib/admin/sales";
+import { requestStanding } from "@/lib/admin/orders";
 import { latestReplyTo, requestReplySubject } from "@/lib/admin/messages";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
@@ -27,8 +28,16 @@ export function RequestCard({
   invoiced: boolean; // some of its records are on a live PayPal invoice
   desk: Desk;
 }) {
-  const { byId, sentMessages, setMessages, sendShopEmail, closeRequest, pushToast, copyText } =
-    useAdmin();
+  const {
+    byId,
+    ordersById,
+    sentMessages,
+    setMessages,
+    sendShopEmail,
+    closeRequest,
+    pushToast,
+    copyText,
+  } = useAdmin();
   const mail = useMail();
   const { isCopied, flash } = useCopied();
   const [replyOpen, setReplyOpen] = useState(false);
@@ -58,6 +67,10 @@ export function RequestCard({
       }),
     [req.record_ids, byId]
   );
+  // Whether the shop is holding what they asked for, and for whom.
+  const standing = requestStanding(req, byId, ordersById);
+  const share = (ids: number[]) =>
+    ids.length < req.record_ids.length ? ` (${ids.length} of ${req.record_ids.length})` : "";
   const buyerName =
     req.channel === "email" ? req.buyer_name || req.buyer_email || "" : req.buyer_username || "";
 
@@ -146,6 +159,26 @@ export function RequestCard({
           </span>
         ) : null}
         {invoiced ? <Pill tone="green">invoice sent</Pill> : null}
+        {standing.held.length > 0 ? (
+          <span title="On hold for this buyer. The shop shows it as on hold.">
+            <Pill tone="green">on hold for them{share(standing.held)}</Pill>
+          </span>
+        ) : null}
+        {standing.waiting.length > 0 ? (
+          <span title="Another buyer has it. The shop told this one it's pending sale and that you'll let them know if it falls through.">
+            <Pill tone="amber">waiting in line{share(standing.waiting)}</Pill>
+          </span>
+        ) : null}
+        {standing.lapsed.length > 0 ? (
+          <span title="Their hold ran out, so it's back on the shop. Load it into the sale desk to hold it again.">
+            <Pill tone="amber">hold ran out{share(standing.lapsed)}</Pill>
+          </span>
+        ) : null}
+        {standing.free.length > 0 ? (
+          <span title="Nobody has it on hold. If this buyer was waiting on another sale, that sale fell through: let them know.">
+            <Pill tone="amber">available, not held{share(standing.free)}</Pill>
+          </span>
+        ) : null}
         {partlySold ? (
           <Pill tone="amber">
             {progress.sold} of {progress.total} sold
@@ -156,7 +189,10 @@ export function RequestCard({
       <ul className="mt-3 space-y-1 text-sm">
         {req.items.map((it) => {
           const r = byId.get(it.id);
-          const flags = r ? recordFlags(r, it.price) : ["no longer in the system"];
+          // Their own hold is said once, in the pill above.
+          const flags = r
+            ? recordFlags(standing.held.includes(r.id) ? { ...r, hold_until: null } : r, it.price)
+            : ["no longer in the system"];
           return (
             <li key={it.id}>
               {it.artist} — {it.title}{" "}
@@ -229,7 +265,7 @@ export function RequestCard({
           type="button"
           className={buttonClass}
           onClick={() => closeRequest(req, "dismissed")}
-          title="Not going anywhere — the request and its emails move to Closed"
+          title="Not going anywhere — the request and its emails move to Closed, and its hold is released"
         >
           Dismiss
         </button>

@@ -314,6 +314,24 @@ export function buyAction(
   };
 }
 
+// What stands in for the buy buttons while another buyer has the item: it
+// can still be asked for, on the understanding that it's pending sale. One
+// at a time, never in a bundle, so a bundle's total is only ever things
+// the buyer can have.
+export function HeldRequest({ onRequest }: { onRequest: () => void }) {
+  return (
+    <>
+      <p className="record-hold-note">
+        On hold: pending sale to another buyer. You can still send a request,
+        and I&rsquo;ll let you know if it falls through.
+      </p>
+      <button type="button" className="btn btn-secondary btn-block" onClick={onRequest}>
+        Request anyway
+      </button>
+    </>
+  );
+}
+
 export function BundleBar({
   records,
   onRequest,
@@ -375,7 +393,12 @@ function bundleShipNote(q: ShippingQuote): string {
 
 // DM for one record. The Ref line ties the DM to the order_requests row
 // saved when the buyer clicks send, same as the bundle flow.
-function singleRequestMessage(r: DbRecord, hasPost: boolean, refCode: string) {
+function singleRequestMessage(
+  r: DbRecord,
+  hasPost: boolean,
+  refCode: string,
+  pending: boolean
+) {
   const kind = kindOf(r);
   const subject = `${KIND_LABELS[kind]} purchase: ${itemName(r.artist, r.title)}`;
   const commentLine = hasPost
@@ -387,7 +410,10 @@ function singleRequestMessage(r: DbRecord, hasPost: boolean, refCode: string) {
   const totalLine = quote.gearQuoted
     ? `$${r.price} + shipping (quoted separately)`
     : `$${r.price} + $${quote.shipping} shipping = $${r.price + quote.shipping} total`;
-  const message = `Hi! I am interested in purchasing this ${kind === "record" ? "title" : "item"} from you:\n\n${r.artist} — ${r.title}\n${subtitle ? `${subtitle}\n` : ""}${spec ? `${spec} — ` : ""}$${r.price}\n${totalLine}\nRef: ${refCode}\n${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
+  const pendingLine = pending
+    ? "\nI know this one is pending sale. Please let me know if it falls through.\n"
+    : "";
+  const message = `Hi! I am interested in purchasing this ${kind === "record" ? "title" : "item"} from you:\n\n${r.artist} — ${r.title}\n${subtitle ? `${subtitle}\n` : ""}${spec ? `${spec} — ` : ""}$${r.price}\n${totalLine}\nRef: ${refCode}\n${pendingLine}${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
   return { subject, message };
 }
 
@@ -425,11 +451,13 @@ function composeUrl(subject: string, message?: string) {
 // write to the table itself); the server revalidates ids and recomputes
 // totals. Errors are swallowed because the DM must go out regardless
 // (paste parser is the fallback). keepalive lets the save finish even if
-// the buyer leaves the page for Reddit straight away.
+// the buyer leaves the page for Reddit straight away. `onPending` hears
+// about anything another buyer turned out to have already.
 function persistOrderRequest(
   refCode: string,
   ids: number[],
-  buyerUsername: string
+  buyerUsername: string,
+  onPending: (ids: number[]) => void
 ) {
   const buyer = buyerUsername.trim().replace(/^\/?u\//i, "");
   fetch("/api/order-request", {
@@ -443,8 +471,13 @@ function persistOrderRequest(
       ref_code: refCode,
     }),
   })
-    .then((res) => {
-      if (!res.ok) console.warn("order request not saved:", res.status);
+    .then(async (res) => {
+      if (!res.ok) {
+        console.warn("order request not saved:", res.status);
+        return;
+      }
+      const body = (await res.json().catch(() => ({}))) as { pending?: number[] };
+      if (body.pending?.length) onPending(body.pending);
     })
     .catch(() => console.warn("order request not saved: network error"));
 }
@@ -500,12 +533,24 @@ export function BuyDialog({
   const [emailStatus, setEmailStatus] = useState<EmailStatus>({ kind: "idle" });
   const [commentCopied, setCommentCopied] = useState(false);
   const [messageCopied, setMessageCopied] = useState(false);
+  // Items the server said another buyer has, when this page didn't know:
+  // it was loaded before they asked.
+  const [takenIds, setTakenIds] = useState<readonly number[]>([]);
 
   const items = sheet?.kind === "single" ? [sheet.record] : bundleRecords;
   const ref = useModal(!!sheet && items.length > 0);
   const quote = bundleBreakdown(items);
   const hasPost = Boolean(redditPostUrl);
   const pause = useShippingPause();
+  // Pending sale: someone else asked first. The request still goes through,
+  // as next in line.
+  const pending = items.filter((r) => isOnHold(r) || takenIds.includes(r.id));
+  const allPending = pending.length > 0 && pending.length === items.length;
+  const pendingText = allPending
+    ? items.length === 1
+      ? "This one is pending sale to another buyer."
+      : "These are pending sale to other buyers."
+    : `Pending sale to another buyer: ${pending.map((r) => itemName(r.artist, r.title)).join("; ")}.`;
   // Only a bundle of several, and only before it is sent: the last item
   // stays (Close leaves the sheet), and a sent request is what it is.
   const canRemove =
@@ -514,6 +559,7 @@ export function BuyDialog({
   function close() {
     const sentBundle = emailStatus.kind === "sent" && sheet?.kind === "bundle";
     if (emailStatus.kind !== "sending") setEmailStatus({ kind: "idle" });
+    setTakenIds([]);
     onClose(sentBundle);
   }
 
@@ -528,14 +574,15 @@ export function BuyDialog({
     const refCode = makeRefCode();
     const { subject, message } =
       list.length === 1
-        ? singleRequestMessage(list[0], hasPost, refCode)
+        ? singleRequestMessage(list[0], hasPost, refCode, isOnHold(list[0]))
         : combinedRequestMessage(list, hasPost, refCode);
     // Insert before window.open but without awaiting — popup blockers only
     // tolerate window.open inside the click gesture.
     persistOrderRequest(
       refCode,
       list.map((r) => r.id),
-      buyerName
+      buyerName,
+      setTakenIds
     );
     const url = composeUrl(subject, message);
     if (url.length <= 2000) {
@@ -582,7 +629,11 @@ export function BuyDialog({
         setEmailStatus({ kind: "sent", refCode: makeRefCode(), email });
         return;
       }
-      const body = (await res.json().catch(() => ({}))) as { refCode?: string; error?: string };
+      const body = (await res.json().catch(() => ({}))) as {
+        refCode?: string;
+        pending?: number[];
+        error?: string;
+      };
       if (!res.ok || !body.refCode) {
         setEmailStatus({
           kind: "error",
@@ -590,6 +641,7 @@ export function BuyDialog({
         });
         return;
       }
+      setTakenIds(body.pending ?? []);
       setEmailStatus({ kind: "sent", refCode: body.refCode, email });
       announce(`Request sent, reference ${body.refCode}.`);
     } catch {
@@ -684,14 +736,32 @@ export function BuyDialog({
               {shippingPauseSentence(pause)}
             </p>
           ) : null}
+          {pending.length > 0 ? (
+            <p className="shop-dialog-hint shop-dialog-hint-pause" role="status">
+              <strong>{pendingText}</strong>{" "}
+              {emailStatus.kind === "sent"
+                ? "Your request is saved, and I’ll let you know if it falls through."
+                : "You can still send a request, and I’ll let you know if it falls through."}
+            </p>
+          ) : null}
           {emailStatus.kind === "sent" ? (
             <div className="shop-dialog-success" role="status">
               <strong>Request sent: ref {emailStatus.refCode}</strong>
               <p>
-                A confirmation is on its way to {emailStatus.email}. I&rsquo;ll
-                reply from {SELLER_INFO.contactEmail}, usually within a day,
-                with a PayPal invoice once we&rsquo;ve confirmed what&rsquo;s
-                available.{pause ? ` ${shippingPauseShort(pause)}` : null}
+                A confirmation is on its way to {emailStatus.email}.{" "}
+                {allPending ? (
+                  <>
+                    If the other sale falls through, I&rsquo;ll write to you from{" "}
+                    {SELLER_INFO.contactEmail}. There&rsquo;s nothing to pay for now.
+                  </>
+                ) : (
+                  <>
+                    I&rsquo;ll reply from {SELLER_INFO.contactEmail}, usually
+                    within a day, with a PayPal invoice once we&rsquo;ve
+                    confirmed what&rsquo;s available.
+                    {pause ? ` ${shippingPauseShort(pause)}` : null}
+                  </>
+                )}
               </p>
               <button
                 type="button"
@@ -710,7 +780,9 @@ export function BuyDialog({
                 <span className="shop-dialog-next-head">What happens next</span>
                 <ol>
                   <li>
-                    I reply, usually within a day, to confirm it&rsquo;s yours.
+                    {allPending
+                      ? "If the other sale falls through, I write to tell you it’s yours."
+                      : "I put it on hold for you and reply, usually within a day."}
                   </li>
                   <li>You pay a PayPal invoice. I cover the fee.</li>
                   <li>
@@ -787,7 +859,7 @@ export function BuyDialog({
                       onChange={(e) => setBuyerNote(e.target.value)}
                       rows={2}
                       maxLength={1000}
-                      placeholder="questions, a hold request, photos of this copy…"
+                      placeholder="questions, photos of this copy…"
                     />
                   </label>
                   {/* Honeypot: hidden from people, filled in by bots. */}
