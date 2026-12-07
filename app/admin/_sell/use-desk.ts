@@ -4,11 +4,12 @@ import type { OrderRequest } from "@/lib/supabase";
 import { quotedGearShipping, type OpenOrder } from "@/lib/admin/orders";
 import { useAdmin } from "../_shell/admin-provider";
 
-// Ways onto the sale desk, shared by every section of the Sell page: add
-// one record, or load a whole request or open order (which replaces what's
-// there, after asking). The desk's contents live in the admin provider, so
-// they survive a trip to the Catalog and back.
-export function useDesk() {
+// Ways onto the sale desk, the working copy of a deal behind the Sell
+// page's Adjust drawer: add one record, or load a whole request or open
+// order (which replaces what's there, after asking). The desk's contents
+// live in the admin provider, so they survive a trip to the Catalog and
+// back. `onShow` opens the drawer.
+export function useDesk(onShow: () => void = () => {}) {
   const {
     supabase,
     byId,
@@ -27,15 +28,7 @@ export function useDesk() {
     pushToast,
   } = useAdmin();
 
-  // On a wide screen the desk is always in view beside the lists; on a
-  // narrow one it sits above them, so bring it back into view.
-  function showDesk() {
-    setTimeout(() => {
-      document
-        .getElementById("sale-desk")
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }, 100);
-  }
+  const showDesk = onShow;
 
   function addToDesk(id: number) {
     setSaleIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
@@ -55,7 +48,7 @@ export function useDesk() {
   }
 
   // Put exactly these records on the desk. A different sale already there
-  // is replaced — buyer, prices and credit with it — after asking.
+  // is replaced (buyer, prices and credit with it) after asking.
   async function putOnDesk(ids: number[]): Promise<boolean> {
     const next = new Set(ids);
     const differs =
@@ -63,7 +56,7 @@ export function useDesk() {
     if (saleIds.size > 0 && differs) {
       if (
         !(await confirm(
-          `Replace what's on the sale desk (${saleIds.size} record${saleIds.size === 1 ? "" : "s"})?`,
+          `Another sale is half put together (${saleIds.size} record${saleIds.size === 1 ? "" : "s"}). Replace it with this one?`,
           "Replace"
         ))
       )
@@ -132,8 +125,8 @@ export function useDesk() {
     const credit = Number(o.order.credit ?? 0);
     setSaleCredit(credit > 0 ? String(credit) : "");
     setSaleCreditNote(o.order.credit_note ?? "");
-    // So does the equipment shipping its invoice charges, so the desk's
-    // total (and the reply) matches what the buyer is asked to pay. A held
+    // So does the equipment shipping its invoice charges, so the total
+    // (and the message) matches what the buyer is asked to pay. A held
     // order has no invoice to read it from: what's typed stays.
     if (o.invoice) {
       const gear = quotedGearShipping(o);

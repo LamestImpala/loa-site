@@ -184,7 +184,7 @@ export function adminNotificationEmail(a: RequestEmailArgs) {
     "",
     ...status,
     a.message ? `Their note:\n${a.message}\n` : "",
-    `Load it into the sale desk: ${ADMIN_REQUESTS_URL}`,
+    `Open it on the Sell page: ${ADMIN_REQUESTS_URL}`,
     `Reply to this email to answer ${a.buyerEmail}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.`,
   ]
     .filter((l) => l !== "")
@@ -193,7 +193,7 @@ export function adminNotificationEmail(a: RequestEmailArgs) {
     .map((s) => `<p><strong>${escapeHtml(s)}</strong></p>`)
     .join("")}${
     a.message ? `<p><em>Their note:</em></p><blockquote>${escapeHtml(a.message).replace(/\n/g, "<br>")}</blockquote>` : ""
-  }<p><a href="${ADMIN_REQUESTS_URL}">Load it into the sale desk</a></p><p style="color:#666">Reply to this email to answer ${escapeHtml(a.buyerEmail)}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.</p>`;
+  }<p><a href="${ADMIN_REQUESTS_URL}">Open it on the Sell page</a></p><p style="color:#666">Reply to this email to answer ${escapeHtml(a.buyerEmail)}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.</p>`;
   return { to: ADMIN_EMAIL, subject, text, html, replyTo: a.buyerEmail };
 }
 
@@ -298,7 +298,7 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
     next,
     "",
     ...(away ? [away, ""] : []),
-    "— Curiouser Records",
+    "Curiouser Records",
   ]
     .filter((l) => l !== "")
     .join("\n");
@@ -306,6 +306,6 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
     wait ? `<p><strong>${escapeHtml(wait)}</strong></p>` : ""
   }<p>${escapeHtml(next)}</p>${
     away ? `<p><strong>${escapeHtml(away)}</strong></p>` : ""
-  }<p>— Curiouser Records</p>`;
+  }<p>Curiouser Records</p>`;
   return { to: a.buyerEmail, subject, text, html, replyTo: ORDERS_ADDRESS };
 }

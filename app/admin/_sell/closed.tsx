@@ -21,7 +21,7 @@ export function Closed() {
     setBusy(`request-${req.id}`);
     try {
       if (await restoreRequest(req)) {
-        pushToast("success", `Request ${req.ref_code} is back under Conversations ✓`);
+        pushToast("success", `Request ${req.ref_code} is back on the Sell page ✓`);
       }
     } finally {
       setBusy(null);
@@ -34,7 +34,7 @@ export function Closed() {
       if (await restoreMessages([{ ...m, status: "read" }])) {
         pushToast(
           "success",
-          `Message from ${m.from_name || m.from_email} is back under Conversations ✓`
+          `Message from ${m.from_name || m.from_email} is back on the Sell page ✓`
         );
       }
     } finally {
@@ -57,8 +57,8 @@ export function Closed() {
           <span className="text-sm text-neutral-400">({closedRequests.length})</span>
         </h2>
         <p className="mt-1 text-sm text-neutral-400">
-          Sold, closed by hand or dismissed. Reopen one to put it back under
-          Conversations with its emails.
+          Sold, closed by hand or dismissed. Reopen one to put it back on the
+          Sell page with its emails.
         </p>
         {requestsStatus !== "loaded" && closedRequests.length === 0 ? (
           <p className="mt-3 text-sm text-neutral-400">

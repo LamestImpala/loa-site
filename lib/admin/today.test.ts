@@ -23,36 +23,36 @@ test("every job in the worklist has exactly one row", () => {
   const all = Object.fromEntries(
     Object.keys(NONE).map((k) => [k, 1])
   ) as Worklist;
-  // One expired hold + one stale invoice + one order simply waiting.
-  const groups = todayGroups({ ...all, openOrders: 3 });
+  const groups = todayGroups(all);
   const keys = groups.flatMap((g) => g.rows.map((r) => r.key));
   assert.equal(new Set(keys).size, keys.length);
-  // One row per worklist count; openOrders shows as "awaiting payment".
+  // One row per worklist count.
   assert.equal(keys.length, Object.keys(NONE).length);
   assert.ok(groups.flatMap((g) => g.rows).every((r) => r.href.startsWith("/admin")));
 });
 
-test("orders waiting on the buyer are shown but not counted", () => {
-  const [sell] = todayGroups({ ...NONE, openOrders: 4, expiredHolds: 1, staleInvoices: 1 });
+test("sales waiting on the buyer are shown but not counted", () => {
+  const [sell] = todayGroups({ ...NONE, yourMove: 2, theirMove: 3 });
   assert.deepEqual(
     sell.rows.map((r) => [r.key, r.n]),
     [
-      ["expired", 1],
-      ["stale", 1],
-      ["waiting", 2],
+      ["yourMove", 2],
+      ["waiting", 3],
     ]
   );
+  // The same number as the Sell badge.
   assert.equal(sell.count, 2);
-  assert.equal(sell.rows[2].label, "orders awaiting payment");
+  // The page adds "waiting on the buyer" after a waiting row.
+  assert.equal(sell.rows[1].label, "sales in progress");
 });
 
 test("rows read as a sentence after their number, singular and plural", () => {
-  const one = todayGroups({ ...NONE, newRequests: 1, needLabels: 1, pendingReviews: 1 });
-  const many = todayGroups({ ...NONE, newRequests: 2, needLabels: 2, pendingReviews: 2 });
+  const one = todayGroups({ ...NONE, yourMove: 1, needLabels: 1, pendingReviews: 1 });
+  const many = todayGroups({ ...NONE, yourMove: 2, needLabels: 2, pendingReviews: 2 });
   const label = (gs: typeof one, key: string) =>
     gs.flatMap((g) => g.rows).find((r) => r.key === key)?.label;
-  assert.equal(label(one, "requests"), "new request");
-  assert.equal(label(many, "requests"), "new requests");
+  assert.equal(label(one, "yourMove"), "sale waiting on you");
+  assert.equal(label(many, "yourMove"), "sales waiting on you");
   assert.equal(label(one, "labels"), "box needs a label");
   assert.equal(label(many, "labels"), "boxes need a label");
   assert.equal(label(one, "reviews"), "review to publish");
@@ -61,8 +61,8 @@ test("rows read as a sentence after their number, singular and plural", () => {
 test("rows link to the exact spot the job is cleared", () => {
   const rows = todayGroups({
     ...NONE,
-    newRequests: 1,
-    newMessages: 1,
+    yourMove: 1,
+    theirMove: 1,
     toSend: 1,
     toPush: 1,
     toSync: 1,
@@ -72,8 +72,8 @@ test("rows link to the exact spot the job is cleared", () => {
     draftsToPublish: 1,
   }).flatMap((g) => g.rows);
   const href = (key: string) => rows.find((r) => r.key === key)?.href;
-  assert.equal(href("requests"), "/admin/sell#requests");
-  assert.equal(href("messages"), "/admin/sell#messages");
+  assert.equal(href("yourMove"), "/admin/sell#your-move");
+  assert.equal(href("waiting"), "/admin/sell#waiting");
   assert.equal(href("send"), "/admin/ship#drop-off");
   assert.equal(href("push"), "/admin/ship/orders");
   assert.equal(href("sync"), "/admin/ship/orders");

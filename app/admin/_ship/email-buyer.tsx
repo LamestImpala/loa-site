@@ -17,7 +17,7 @@ import { PhotoPicker } from "../_shell/photo-picker";
 // orders@curiouserrecords.com — from the order's Ship card, or from Just
 // paid on the Sell page for the "got your payment" note. The server files
 // the note against the order and threads it with the buyer's request, so
-// their reply lands back under Conversations on the Sell page. Renders the
+// their reply lands back on that sale's card on the Sell page. Renders the
 // button inline and the compose box on its own line (inside a flex-wrap row).
 export function EmailBuyer({
   order,
@@ -94,7 +94,7 @@ export function EmailBuyer({
         type="button"
         onClick={toggle}
         disabled={busy === "send"}
-        title={`Email ${email} as orders@curiouserrecords.com — replies come back to Conversations on the Sell page`}
+        title={`Email ${email} as orders@curiouserrecords.com — replies come back to the Sell page`}
         className={buttonClass}
       >
         {open ? "Close email" : last ? "Email buyer again" : "Email buyer"}

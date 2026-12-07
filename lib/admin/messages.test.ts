@@ -74,7 +74,9 @@ test("paid-order email: subject threads with the request when there is one", () 
 
 test("payment received draft: names the records and the ship day", () => {
   const one = paymentReceivedText({ name: "Tommy Black", titles: ["Can – Tago Mago"] });
-  assert.match(one, /^Hi Tommy!\n\nGot your payment for Can – Tago Mago — thank you!/);
+  assert.match(one, /^Hi Tommy!\n\nGot your payment for Can – Tago Mago\. Thank you!/);
+  assert.doesNotMatch(one, /—/);
+  assert.match(one, /\n\nCuriouser Records$/);
   assert.match(one, /next couple of days/);
   const three = paymentReceivedText({
     name: null,

@@ -40,12 +40,9 @@ const empty = { records: [], shipments: [], invoices: [], orders: [], orderReque
 test("nothing to do is all zeros", () => {
   const w = worklist(empty, NOW);
   assert.deepEqual(w, {
-    newRequests: 0,
-    newMessages: 0,
+    yourMove: 0,
+    theirMove: 0,
     pendingReviews: 0,
-    openOrders: 0,
-    expiredHolds: 0,
-    staleInvoices: 0,
     toPull: 0,
     toPack: 0,
     needLabels: 0,
@@ -88,18 +85,29 @@ test("manual tracking PayPal hasn't heard about counts as a push", () => {
   assert.equal(ordersCount(w), 1);
 });
 
-test("only new requests count, not loaded ones", () => {
+test("a request is the seller's move until it is invoiced, seen or not", () => {
+  const records = [rec({ id: 501 }), rec({ id: 502 }), rec({ id: 503, order_id: 9 })];
   const w = worklist(
     {
       ...empty,
-      orderRequests: [request({ id: 1 }), request({ id: 2, status: "loaded" })],
+      records,
+      orders: [
+        order({ id: 9, status: "invoiced", paypal_invoice_id: "INV-9", request_id: 3, buyer_username: "cy", created_at: iso(NOW - 3600 * 1000) }),
+      ],
+      orderRequests: [
+        request({ id: 1, record_ids: [501] }),
+        request({ id: 2, status: "loaded", buyer_username: "bo", record_ids: [502] }),
+        request({ id: 3, status: "loaded", buyer_username: "cy", record_ids: [503] }),
+      ],
     },
     NOW
   );
-  assert.equal(w.newRequests, 1);
+  assert.equal(w.yourMove, 2);
+  assert.equal(w.theirMove, 1);
+  assert.equal(sellCount(w), 2);
 });
 
-test("open orders split into expired holds and stale invoices", () => {
+test("open orders: a lapsed hold and a day-old invoice are the seller's move", () => {
   const orders = [
     order({ id: 1, status: "held" }), // hold still running
     order({ id: 2, status: "held" }), // hold lapsed
@@ -113,10 +121,9 @@ test("open orders split into expired holds and stale invoices", () => {
     rec({ order_id: 4 }),
   ];
   const w = worklist({ ...empty, orders, records }, NOW);
-  assert.equal(w.openOrders, 4);
-  assert.equal(w.expiredHolds, 1);
-  assert.equal(w.staleInvoices, 1);
+  assert.equal(w.yourMove, 2);
   // The two orders just waiting on the buyer aren't the seller's move.
+  assert.equal(w.theirMove, 2);
   assert.equal(sellCount(w), 2);
 });
 

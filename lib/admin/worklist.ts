@@ -7,6 +7,7 @@ import type {
   ShopMessage,
   ShopReview,
 } from "../supabase.ts";
+import { buildDeals, yourMoveCount } from "./deals.ts";
 import { discogsReady, groupOrders, orderPhase, pushable } from "./fulfillment.ts";
 import { openOrders } from "./orders.ts";
 import { awaitingDropOff, openParcels, packList } from "./pack-list.ts";
@@ -22,12 +23,12 @@ import { awaitsPriceRun, isDraft } from "./records.ts";
 export const SYNC_WINDOW_DAYS = 21;
 
 export type Worklist = {
-  newRequests: number; // shop requests nobody has loaded yet
-  newMessages: number; // emails to orders@ nobody has read yet
+  // The Sell page's two open lists (deals.ts). Your move: a new request,
+  // a buyer who wrote back, a hold that ran out, an invoice unpaid and
+  // quiet for a day. Their move: invoiced, or waiting to hear back.
+  yourMove: number;
+  theirMove: number;
   pendingReviews: number; // buyer reviews waiting to be published or hidden
-  openOrders: number; // held or invoiced, not yet paid
-  expiredHolds: number; // held orders whose holds have all lapsed
-  staleInvoices: number; // invoiced, unpaid for STALE_INVOICE_HOURS+
   toPull: number; // records on the pick list not marked pulled
   toPack: number; // records in paid orders not in any box yet
   needLabels: number; // boxes with no tracking number
@@ -48,6 +49,10 @@ export function worklist(
     orders: Order[];
     orderRequests: OrderRequest[];
     messages?: ShopMessage[];
+    // Mail sent as orders@, and what this browser remembers saying outside
+    // email, so a sale already answered isn't counted as waiting on you.
+    sent?: ShopMessage[];
+    said?: Record<string, number>;
     reviews?: Pick<ShopReview, "status">[];
     // Rows of pending_price_changes still pending; only the count matters.
     pendingPrices?: readonly unknown[];
@@ -61,10 +66,24 @@ export function worklist(
     orders,
     orderRequests,
     messages = [],
+    sent = [],
     reviews = [],
     pendingPrices = [],
   } = data;
   const open = openOrders(orders, records, invoices, now);
+  const deals = buildDeals(
+    {
+      requests: orderRequests,
+      open,
+      paid: [],
+      messages,
+      sent,
+      byId: new Map(records.map((r) => [r.id, r])),
+      orders: new Map(orders.map((o) => [o.id, o])),
+      said: data.said,
+    },
+    now
+  );
   const invoiceById = new Map(invoices.map((i) => [i.paypal_invoice_id, i]));
   const syncAfter = now - SYNC_WINDOW_DAYS * 24 * 3600 * 1000;
   const groups = groupOrders(
@@ -79,12 +98,9 @@ export function worklist(
     return invoiceById.get(g.invoiceId)?.paypal_fee == null;
   }).length;
   return {
-    newRequests: orderRequests.filter((r) => r.status === "new").length,
-    newMessages: messages.filter((m) => m.direction === "in" && m.status === "new").length,
+    yourMove: yourMoveCount(deals),
+    theirMove: deals.filter((d) => d.move === "buyer").length,
     pendingReviews: reviews.filter((r) => r.status === "pending").length,
-    openOrders: open.length,
-    expiredHolds: open.filter((o) => o.expired).length,
-    staleInvoices: open.filter((o) => o.stale).length,
     toPull: pickList(records, shipments, orders).filter((r) => !r.picked).length,
     toPack: packList(records, shipments, orders).reduce(
       (n, o) => n + o.loose.length,
@@ -101,10 +117,10 @@ export function worklist(
   };
 }
 
-// What the Sell badge counts: the things only the Sell page can clear.
-// Orders simply waiting on the buyer aren't the seller's move.
+// What the Sell badge counts: the cards under "Your move" on the Sell
+// page. Sales simply waiting on the buyer aren't the seller's move.
 export function sellCount(w: Worklist) {
-  return w.newRequests + w.newMessages + w.expiredHolds + w.staleInvoices;
+  return w.yourMove;
 }
 
 // What the Orders step counts: the jobs done on an order's card after its
