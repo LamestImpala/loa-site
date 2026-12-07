@@ -332,7 +332,7 @@ export function SellPage() {
               </button>
             </div>
           ) : null}
-          <div className="mt-6 grid max-w-4xl gap-3">{nodes}</div>
+          <div className="mt-6 grid max-w-4xl grid-cols-1 gap-3">{nodes}</div>
         </>
       )}
       {deskOpen && !closedView ? (

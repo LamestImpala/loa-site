@@ -42,7 +42,8 @@ test("sales waiting on the buyer are shown but not counted", () => {
   );
   // The same number as the Sell badge.
   assert.equal(sell.count, 2);
-  assert.equal(sell.rows[1].label, "sales waiting on the buyer");
+  // The page adds "waiting on the buyer" after a waiting row.
+  assert.equal(sell.rows[1].label, "sales in progress");
 });
 
 test("rows read as a sentence after their number, singular and plural", () => {

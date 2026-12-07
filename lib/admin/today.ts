@@ -41,7 +41,7 @@ export function todayGroups(w: Worklist): TodayGroup[] {
         {
           key: "waiting",
           n: w.theirMove,
-          label: pl(w.theirMove, "sale waiting on the buyer", "sales waiting on the buyer"),
+          label: pl(w.theirMove, "sale in progress", "sales in progress"),
           href: "/admin/sell#waiting",
           waiting: true,
         },

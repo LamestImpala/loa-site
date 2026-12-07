@@ -810,7 +810,13 @@ export function DealCard({
                 ? { label: busy === "close" ? "Closing…" : deal.loose && !req && !o ? "Archive" : "Close", onClick: close }
                 : null;
 
-  const canAdjust = deal.stage === "open" && (req != null || o != null);
+  // Nothing left to sell (it sold, or another buyer has it) leaves nothing
+  // to adjust either.
+  const canAdjust =
+    deal.stage === "open" && (req != null || o != null) && deal.sellable.length > 0;
+  // An order with no request shows its buyer as an editable name, which
+  // carries the email link itself.
+  const editableBuyer = o != null && !req && deal.stage !== "paid";
   const closeLabel = req || !o ? "Close" : o.expired ? "Clear this hold away" : "Release the hold";
   const menu: MenuItem[] = [];
   if (deal.stage === "invoiced") {
@@ -861,10 +867,10 @@ export function DealCard({
   return (
     <article
       aria-label={`Sale to ${who}`}
-      className={`rounded-2xl border bg-white/5 p-4 ${border}`}
+      className={`min-w-0 rounded-2xl border bg-white/5 p-4 ${border}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        {o && !req && deal.stage !== "paid" ? (
+        {editableBuyer && o ? (
           <BuyerField
             value={o.buyer}
             email={o.order.buyer_email}
@@ -874,7 +880,7 @@ export function DealCard({
         ) : (
           <span className="font-medium text-white">{who}</span>
         )}
-        {deal.email && deal.email !== who ? (
+        {deal.email && deal.email !== who && !(editableBuyer && o?.order.buyer_email) ? (
           <a
             href={`mailto:${deal.email}`}
             className="text-sm text-sky-300 underline-offset-2 hover:underline"

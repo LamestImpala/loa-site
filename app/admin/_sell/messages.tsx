@@ -97,7 +97,7 @@ export function Thread({ messages, buyer }: { messages: ShopMessage[]; buyer: st
         return (
           <div
             key={m.id}
-            className={`border-l-2 pl-3 text-sm ${
+            className={`min-w-0 border-l-2 pl-3 text-sm [overflow-wrap:anywhere] ${
               mine ? "border-white/15" : m.status === "new" ? "border-amber-400" : "border-sky-400/50"
             }`}
           >
