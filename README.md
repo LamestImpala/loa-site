@@ -107,16 +107,20 @@ for them.
 
 **Junk filter.** Before a message is saved, `/api/email-inbound` asks
 `lib/admin/junk.ts` whether it is junk. Junk is still saved (status `junk`,
-with the reason) but stays out of Conversations and is not copied to Gmail;
-the Sell page's **Junk** view lists the last 14 days with a **Not junk**
-button. Mail from anyone the shop has dealt with (a buyer on a request or an
-order, an address the shop has written to, a message carrying a real ref
-code) is never checked. For strangers the checks are: a subject or sender
-name claiming a service such as Microsoft from somewhere else, a mailbox or
-password notice linking off the sender's own site, mailing-list wording or
-headers, and the same body sent again within a week. The admin's own call
-outranks all of it (`shop_sender_rules`): **Junk** on a conversation blocks
-that address, **Not junk** allows it for good.
+with the reason) but stays off the Sell page's cards and is not copied to
+Gmail; the Sell page's **Junk** view lists the last 14 days with a **Not
+junk** button. Mail from anyone the shop has dealt with (a buyer on a request
+or an order, an address the shop has written to, a message carrying a real
+ref code) is never checked. For strangers the checks are: a subject or sender
+name claiming a service or a bank (Microsoft, American Express) from somewhere
+else, or a body naming one beside a link that goes to neither the sender's
+site nor the service's own; a mailbox, password or account notice linking off
+the sender's own site; mailing-list wording or headers; a subject the admin
+has already sent to Junk by hand in the last 90 days; and the same body sent
+again within a week. The admin's own call outranks all of it
+(`shop_sender_rules`): **Junk** on an email's card blocks that address and
+files later mail with the same subject, **Not junk** allows the address for
+good.
 
 Setup, once:
 

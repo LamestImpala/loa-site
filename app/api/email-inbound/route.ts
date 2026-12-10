@@ -11,7 +11,15 @@ import {
   sendEmail,
 } from "@/lib/email";
 import { bodyText, findRefCode } from "@/lib/admin/messages";
-import { bodyKey, junkReason, type JunkContext, type SenderRule } from "@/lib/admin/junk";
+import {
+  MANUAL_REASON,
+  SUBJECT_DAYS,
+  bodyKey,
+  junkReason,
+  subjectKey,
+  type JunkContext,
+  type SenderRule,
+} from "@/lib/admin/junk";
 import { ADMIN_URL } from "@/lib/hosts";
 
 // Mail to orders@curiouserrecords.com. Resend receives it and POSTs an
@@ -43,16 +51,17 @@ const sameAddress = (email: string): [string, string] =>
   email.includes("*") ? ["eq", email] : ["ilike", email.replace(/[\\%_]/g, "\\$&")];
 
 // What the junk filter needs to know about a sender: the admin's own call
-// on the address, whether the shop has dealt with them, and what else they
-// sent lately. A lookup that fails counts as "known", so trouble reaching
-// the database lets mail in rather than hiding a buyer.
+// on the address, whether the shop has dealt with them, what else they
+// sent lately, and the subjects of mail the admin sent to Junk by hand.
+// A lookup that fails counts as "known", so trouble reaching the database
+// lets mail in rather than hiding a buyer.
 async function senderContext(
   supabase: ReturnType<typeof serviceSupabase>,
   email: string,
   hasRequest: boolean
 ): Promise<JunkContext> {
   const [op, value] = sameAddress(email);
-  const [rule, requests, orders, written, earlier] = await Promise.all([
+  const [rule, requests, orders, written, earlier, junked] = await Promise.all([
     supabase.from("shop_sender_rules").select("rule").eq("email", email).maybeSingle(),
     supabase.from("order_requests").select("id").filter("buyer_email", op, value).limit(1),
     supabase.from("orders").select("id").filter("buyer_email", op, value).limit(1),
@@ -70,8 +79,17 @@ async function senderContext(
       .gte("received_at", new Date(Date.now() - REPEAT_WINDOW_MS).toISOString())
       .order("received_at", { ascending: false })
       .limit(20),
+    supabase
+      .from("shop_messages")
+      .select("subject")
+      .eq("direction", "in")
+      .eq("status", "junk")
+      .eq("junk_reason", MANUAL_REASON)
+      .gte("received_at", new Date(Date.now() - SUBJECT_DAYS * 86_400_000).toISOString())
+      .order("received_at", { ascending: false })
+      .limit(200),
   ]);
-  for (const r of [rule, requests, orders, written, earlier]) {
+  for (const r of [rule, requests, orders, written, earlier, junked]) {
     if (r.error) console.error("email-inbound: junk lookup failed:", r.error.message);
   }
   const unsure = Boolean(requests.error || orders.error || written.error);
@@ -82,6 +100,7 @@ async function senderContext(
       unsure ||
       Boolean(requests.data?.length || orders.data?.length || written.data?.length),
     earlier: (earlier.data ?? []).map((m) => bodyKey(m)),
+    junked: (junked.data ?? []).map((m) => subjectKey(m.subject)),
   };
 }
 
