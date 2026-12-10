@@ -2,19 +2,21 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { CoverTransition } from "../../page-transitions";
 import {
   FREE_SHIPPING_MIN,
   POSTER_TUBE_RATE,
-  SELLER_INFO,
   SHIPPING_PER_PARCEL,
 } from "@/lib/records";
 import { cleanDiscogsName, discogsUrl, dropPct, isOnHold, isReduced } from "@/lib/record-info";
-import { KIND_PLURALS, kindOf } from "@/lib/items";
+import { KIND_PLURALS, itemName, kindOf } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
+import { withFigures } from "../figures";
 import {
   BundleBar,
   BundleToggle,
   BuyDialog,
+  HeldRequest,
   PhotoLightbox,
   initials,
   tintFor,
@@ -36,7 +38,7 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
   const actual = photos.length > 0;
   const shown = actual ? photos[active] : kind === "record" ? r.cover_image : "";
   const tint = tintFor(r.artist);
-  const alt = `${r.artist} — ${r.title}${actual ? `, photo ${active + 1} of ${photos.length}` : ", stock cover"}`;
+  const alt = `${itemName(r.artist, r.title)}${actual ? `, photo ${active + 1} of ${photos.length}` : ", stock cover"}`;
 
   function open(index: number) {
     track(r.id, "photo_open");
@@ -57,6 +59,19 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
               onClick={() => open(active)}
               aria-label={`Enlarge photo ${active + 1} of ${photos.length}`}
             >
+              <CoverTransition id={r.id}>
+                <Image
+                  src={shown}
+                  alt={alt}
+                  width={900}
+                  height={900}
+                  sizes="(min-width: 900px) 480px, 100vw"
+                  priority
+                />
+              </CoverTransition>
+            </button>
+          ) : (
+            <CoverTransition id={r.id}>
               <Image
                 src={shown}
                 alt={alt}
@@ -65,16 +80,7 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
                 sizes="(min-width: 900px) 480px, 100vw"
                 priority
               />
-            </button>
-          ) : (
-            <Image
-              src={shown}
-              alt={alt}
-              width={900}
-              height={900}
-              sizes="(min-width: 900px) 480px, 100vw"
-              priority
-            />
+            </CoverTransition>
           )
         ) : (
           <span className="initials" style={{ color: tint.text }}>
@@ -100,10 +106,10 @@ export function RecordGallery({ record: r }: { record: DbRecord }) {
       ) : null}
       <p className="rp-gallery-caption">
         {actual
-          ? `${kind === "record" ? "Actual copy" : "Actual item"} pictured — ${photos.length} photo${photos.length === 1 ? "" : "s"}. Tap to enlarge.`
+          ? `${kind === "record" ? "Actual copy" : "Actual item"} pictured: ${photos.length} photo${photos.length === 1 ? "" : "s"}. Tap to enlarge.`
           : kind === "record"
             ? "Stock cover from Discogs, not this copy. Want photos of the actual record? Ask in your request."
-            : "Photos coming — ask in your request and I'll send some."}
+            : "Photos coming. Ask in your request and I'll send some."}
       </p>
       <PhotoLightbox state={lightbox} onChange={setLightbox} />
     </div>
@@ -142,9 +148,9 @@ export function RecordBuyBox({
         : `+ $${SHIPPING_PER_PARCEL} USPS Media Mail. Bundle ${FREE_SHIPPING_MIN - countWithThis} more and shipping is free.`
       : kind === "poster"
         ? othersInBundle > 0
-          ? `Rolls into the same $${POSTER_TUBE_RATE} tube as the ${othersInBundle} other poster${othersInBundle === 1 ? "" : "s"} in your bundle — no extra shipping.`
+          ? `Rolls into the same $${POSTER_TUBE_RATE} tube as the ${othersInBundle} other poster${othersInBundle === 1 ? "" : "s"} in your bundle, so no extra shipping.`
           : `+ $${POSTER_TUBE_RATE} shipping in a sturdy tube. Add more posters and they share it.`
-        : "Shipping is quoted after you request — boxed, or free local pickup in Phoenix.";
+        : "Shipping is quoted after you request: boxed, or free local pickup in Phoenix.";
 
   const closeSheet = useCallback(
     (sentBundle: boolean) => {
@@ -240,7 +246,7 @@ export function RecordBuyBox({
       {r.sold ? (
         <>
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
           <p className="rp-buy-note">
             This one has found a new home. The {KIND_PLURALS[kind]} below are
@@ -248,9 +254,7 @@ export function RecordBuyBox({
           </p>
         </>
       ) : held ? (
-        <p className="record-hold-note">
-          On hold for another buyer. Check back in case it falls through.
-        </p>
+        <HeldRequest onRequest={() => setSheet({ kind: "single", record: r })} />
       ) : (
         <>
           <p className="rp-buy-note">{shipNote}</p>
@@ -264,7 +268,7 @@ export function RecordBuyBox({
           </button>
           <BundleToggle inBundle={inBundle} onToggle={() => bundle.toggle(r.id)} />
           <p className="rp-buy-fine">
-            No account needed. {SELLER_INFO.payment}
+            No account needed. Pay by PayPal invoice, and I cover the fee.
           </p>
         </>
       )}
@@ -278,7 +282,7 @@ export function RecordBuyBox({
           <div className="shop-shell rp-buybar-inner">
             <span className="rp-buybar-name">
               <span className="rp-buybar-artist">{cleanDiscogsName(r.artist)}</span>
-              <span className="rp-buybar-title">{r.title}</span>
+              <span className="rp-buybar-title">{withFigures(r.title)}</span>
             </span>
             <span className="rp-buybar-price">
               <span className="record-price">${r.price}</span>

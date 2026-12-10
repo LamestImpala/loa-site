@@ -1,9 +1,10 @@
 import { cache } from "react";
-import { createServerSupabase, type DbRecord, type ItemKind } from "@/lib/supabase";
+import { createServerSupabase, type DbRecord, type ItemKind, type Track } from "@/lib/supabase";
 import { toReviewQuotes, toReviewSummary } from "@/lib/review";
 import { isRecord, kindOf } from "@/lib/items";
 import { fetchShippingPause } from "@/lib/shipping-pause";
 import { discStyle, type DiscFormat, type DiscStyle } from "@/lib/disc-style";
+import { discCount } from "@/lib/disc-count";
 
 // Columns the catalog grid needs. Every column named here must be granted to
 // anon (see the records_anon_column_grants migrations) or the query fails.
@@ -13,6 +14,12 @@ export const LIST_COLUMNS =
 // A record page also shows release details; styles feed "More from the shelves",
 // disc_formats the colour of the record itself.
 export const PAGE_COLUMNS = `${LIST_COLUMNS}, tracklist, country, barcode, styles, disc_formats`;
+
+// The rest of the shelf, as an item page needs it: "More from the shelves"
+// (which matches on styles) and the bundle. Not PAGE_COLUMNS: every
+// tracklist in the shop is most of that query's weight, and the bundle
+// candidates go to the browser in the page.
+export const POOL_COLUMNS = `${LIST_COLUMNS}, styles`;
 
 // Everything listed, of every kind, in one query — deduped per request so
 // a page's generateMetadata and the page itself share it. The bundle
@@ -25,6 +32,17 @@ export const getListedItems = cache(async (columns: string = LIST_COLUMNS) => {
     .eq("listed", true)
     .order("artist");
   return { items: (data ?? []) as unknown as DbRecord[], error };
+});
+
+// One listed item with everything its own page shows, or null.
+export const getListedItem = cache(async (id: number) => {
+  const { data } = await createServerSupabase()
+    .from("records")
+    .select(PAGE_COLUMNS)
+    .eq("listed", true)
+    .eq("id", id)
+    .maybeSingle();
+  return (data ?? null) as unknown as DbRecord | null;
 });
 
 // Records only: the catalog grid, the sitemap, "More from the shelves".
@@ -99,6 +117,36 @@ export const getDiscStyles = cache(async (): Promise<Record<number, DiscStyle>> 
   }
   return styles;
 });
+
+// How many discs each listed record is ("LP", "2×LP", "2×LP + 7″"), for the
+// tag on the catalog covers and the crate. From Discogs' vinyl entries, or
+// the side letters where Discogs hasn't been asked yet (lib/disc-count.ts).
+// Its own query, and empty on any error, so the catalog still loads.
+export const getDiscCounts = cache(() => discCountsFor());
+
+// The same for a handful of records: an item page's "More from the shelves"
+// asks for the covers it shows, not every tracklist in the shop.
+export async function discCountsFor(ids?: number[]): Promise<Record<number, string>> {
+  if (ids?.length === 0) return {};
+  const listed = createServerSupabase()
+    .from("records")
+    .select("id, kind, disc_formats, tracklist")
+    .eq("listed", true);
+  const { data, error } = await (ids ? listed.in("id", ids) : listed);
+  if (error || !data) return {};
+  const counts: Record<number, string> = {};
+  for (const row of data as unknown as {
+    id: number;
+    kind: ItemKind | null;
+    disc_formats: DiscFormat[] | null;
+    tracklist: Track[] | null;
+  }[]) {
+    if (!isRecord(row)) continue;
+    const count = discCount(row.disc_formats, row.tracklist);
+    if (count) counts[row.id] = count.label;
+  }
+  return counts;
+}
 
 export const getRedditPostUrl = cache(async () => {
   const { data } = await createServerSupabase()

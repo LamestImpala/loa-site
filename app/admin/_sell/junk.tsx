@@ -9,7 +9,7 @@ import { EmptyState } from "../_shell/primitives";
 import { buttonClass, timeAgo } from "../_shell/ui";
 import { useMail } from "./messages";
 
-// Junk: mail to orders@ the filter kept out of Conversations, or that was
+// Junk: mail to orders@ the filter kept off the Sell page, or that was
 // sent here with the Junk button. Nothing is deleted and nothing here was
 // copied to the admin's mailbox, so this is where a real message the
 // filter got wrong is found. Shown as plain text; links are not clickable.
@@ -28,7 +28,7 @@ export function Junk() {
           "success",
           `${theirs.length === 1 ? "Message" : `${theirs.length} messages`} from ${
             m.from_name || m.from_email
-          } back under Conversations ✓ Mail from ${m.from_email} won't be filtered again.`
+          } back on the Sell page ✓ Mail from ${m.from_email} won't be filtered again.`
         );
       }
     } finally {
@@ -43,7 +43,7 @@ export function Junk() {
       </h2>
       <p className="mt-1 text-sm text-neutral-400">
         Mail to orders@ from the last {JUNK_DAYS} days that looked like spam, a
-        scam or a sales pitch. It stayed out of Conversations and wasn’t
+        scam or a sales pitch. It stayed off the Sell page and wasn’t
         copied to your inbox. If one is real, Not junk moves it back and
         stops the filter checking that sender.
       </p>

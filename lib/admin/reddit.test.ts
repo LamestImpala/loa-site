@@ -5,20 +5,20 @@ import { FREE_SHIPPING_MIN } from "../records.ts";
 import type { MarketMap } from "./market.ts";
 import {
   REDDIT_BODY_LIMIT,
+  REDDIT_TITLE_LIMIT,
   SHOP_URL,
   WEEKLY_DROP_COUNT,
   WEEKLY_PICK_COUNT,
   demandRatio,
   dropPct,
   forSaleOnShop,
-  hasTopShelfOnShop,
-  TOP_SHELF_SHOP_URL,
   offerable,
   heldPrices,
   holdDateText,
   holdEnd,
   postHoldActive,
   isRecentDrop,
+  newPostTag,
   pickWeekly,
   redditMarkdown,
   redditStaleMarkdown,
@@ -31,6 +31,10 @@ import { INVOICE_HOLD_UNTIL } from "./records.ts";
 
 const NOW = Date.parse("2026-09-13T12:00:00Z");
 const lines = (md: string) => md.split("\n");
+// The shop link as posts write it, and a title linked to its record's page.
+const SHOP_LINK = `[curiouserrecords.com](${SHOP_URL}/?utm_source=reddit)`;
+const titleLink = (title: string, slug: string) =>
+  `[${title}](${SHOP_URL}/r/${slug}?utm_source=reddit)`;
 const tableRows = (md: string) =>
   lines(md).filter((l) => l.startsWith("| ") && !l.startsWith("| Artist"));
 
@@ -105,7 +109,7 @@ test("full-catalog title names the three biggest series", () => {
   assert.ok(lines(md)[0].includes("(VMP, IVC, MoFi)") || lines(md)[0].includes("(IVC, VMP, MoFi)"));
 });
 
-test("weekly post: headline artists by want count, pressing code links to Discogs", () => {
+test("weekly post: headline records by want count, titles link to the shop", () => {
   const market: MarketMap = {
     1: { forSale: 3, want: 50, have: 10, suggested: null, lowest: null, lowestPlausible: null },
     2: { forSale: 3, want: 900, have: 10, suggested: null, lowest: null, lowestPlausible: null },
@@ -123,32 +127,70 @@ test("weekly post: headline artists by want count, pressing code links to Discog
   );
   assert.equal(
     lines(md)[0],
-    `[For Sale] Weekly picks: High, Mid, Low from a 120-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+`
+    `[For Sale] High - B, Mid - C, Low - A and 1 more from a 120-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+`
   );
   const rows = tableRows(md);
-  assert.equal(rows[2], "| Low | A | $30 | NM/VG+ |  | [X](https://www.discogs.com/release/111), 1999 |");
-  assert.equal(rows[0], "| High | B | $30 | NM/VG+ |  | no year |");
+  assert.equal(lines(md)[2], `**4 picks below, 116 more on my site:** ${SHOP_LINK}. Tap a title for its page.`);
+  assert.equal(rows[2], `| Low | ${titleLink("A", "1-low-a")} | $30 | NM/VG+ |  | X, 1999 |`);
+  assert.equal(rows[0], `| High | ${titleLink("B", "2-high-b")} | $30 | NM/VG+ |  | no year |`);
+  // Every link in the post goes to the shop, and every one is tagged.
+  const links = [...md.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]);
+  assert.ok(links.length >= 4);
+  for (const url of links) {
+    assert.ok(url.startsWith(`${SHOP_URL}/`), url);
+    assert.equal(new URL(url).searchParams.get("utm_source"), "reddit", url);
+  }
+  assert.ok(!md.includes("discogs.com"));
   assert.ok(!md.includes("Price drops"));
+});
+
+test("weekly title: series named, compilations skipped, never over Reddit's limit", () => {
+  const want = (n: number) => ({ forSale: 1, want: n, have: 1, suggested: null, lowest: null, lowestPlausible: null });
+  const title = (records: Parameters<typeof redditWeeklyMarkdown>[0], market: MarketMap = {}) =>
+    lines(redditWeeklyMarkdown(records, 188, market))[0];
+  const tail = `from a 188-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+`;
+  assert.equal(
+    title(
+      [
+        rec({ id: 1, artist: "Various", title: "Love Actually" }),
+        rec({ id: 2, artist: "The White Stripes", title: "Elephant", collection: "UHQR" }),
+        rec({ id: 3, artist: "Supertramp", title: "Breakfast In America" }),
+      ],
+      { 1: want(900), 2: want(700), 3: want(500) }
+    ),
+    `[For Sale] The White Stripes - Elephant (UHQR), Supertramp - Breakfast In America and 1 more ${tail}`
+  );
+  // Nothing but a compilation: no name to lead with.
+  assert.equal(title([rec({ artist: "Various", title: "Love Actually" })]), `[For Sale] Weekly picks ${tail}`);
+  // Long titles drop a headliner rather than get refused.
+  const long = [1, 2, 3].map((id) => rec({ id, artist: `Band ${id}`, title: "T".repeat(90) }));
+  const capped = title(long, { 1: want(3), 2: want(2), 3: want(1) });
+  assert.ok(capped.length <= REDDIT_TITLE_LIMIT);
+  assert.ok(capped.includes("Band 2") && !capped.includes("Band 3") && capped.includes("and 1 more"));
+});
+
+test("weekly rows escape brackets in a linked title", () => {
+  const row = tableRows(redditWeeklyMarkdown([rec({ id: 5, artist: "Can", title: "Ege [Deluxe]" })], 10, {}))[0];
+  assert.ok(row.includes(`| ${titleLink("Ege \\[Deluxe\\]", "5-can-ege-deluxe")} |`), row);
 });
 
 test("weekly rows: pressing code, colour, and names as a collector would write them", () => {
   const row = (over: Parameters<typeof rec>[0]) =>
     tableRows(redditWeeklyMarkdown([rec({ artist: "Band", discogs_release_id: 7, ...over })], 10, {}))[0];
-  const link = "(https://www.discogs.com/release/7)";
-  // Label + catalog number is the link; Discogs' " (2)" suffix is dropped.
+  // Label + catalog number as plain text; Discogs' " (2)" suffix is dropped.
   assert.equal(
-    row({ artist: "Dead", title: "T", pressing: "2025 · Rhino Records (2) R1 6020 · Reissue" }),
-    `| Dead | T | $30 | NM/VG+ |  | [Rhino Records R1 6020]${link}, 2025 |`
+    row({ id: 9, artist: "Dead", title: "T", pressing: "2025 · Rhino Records (2) R1 6020 · Reissue" }),
+    `| Dead | ${titleLink("T", "9-dead-t")} | $30 | NM/VG+ |  | Rhino Records R1 6020, 2025 |`
   );
   // No year on Discogs: the cell just leaves it off.
-  assert.ok(row({ pressing: "Columbia E 80207 · Reissue, Remastered" }).endsWith(`| [Columbia E 80207]${link} |`));
+  assert.ok(row({ pressing: "Columbia E 80207 · Reissue, Remastered" }).endsWith("| Columbia E 80207 |"));
   // "Not On Label" says nothing to a buyer.
-  assert.ok(row({ pressing: "2022 · Not On Label R42022V · LP, Album" }).endsWith(`| [R42022V]${link}, 2022 |`));
+  assert.ok(row({ pressing: "2022 · Not On Label R42022V · LP, Album" }).endsWith("| R42022V, 2022 |"));
   assert.ok(
-    row({ pressing: "2025 · Not On Label (Pearl Jam Self-released) · 12\", 45 RPM" }).endsWith(`| [Self-released]${link}, 2025 |`)
+    row({ pressing: "2025 · Not On Label (Pearl Jam Self-released) · 12\", 45 RPM" }).endsWith("| Self-released, 2025 |")
   );
-  assert.ok(row({ pressing: "2024 · Not On Label (Pink Floyd) · Unofficial Release" }).endsWith(`| [No label]${link}, 2024 |`));
-  assert.ok(row({ pressing: "" }).endsWith(`| [Discogs]${link} |`));
+  assert.ok(row({ pressing: "2024 · Not On Label (Pink Floyd) · Unofficial Release" }).endsWith("| No label, 2024 |"));
+  assert.ok(row({ pressing: "" }).endsWith("|  |"));
   // Colour: Discogs' wording per disc, black when Discogs names none, blank
   // until the release's details are fetched, the owner's words over all.
   const vinyl = (...texts: string[]) => texts.map((text) => ({ qty: "1", text, descriptions: ["LP"] }));
@@ -171,7 +213,7 @@ test("weekly rows: pressing code, colour, and names as a collector would write t
     10,
     { 1: { forSale: 1, want: 9, have: 1, suggested: null, lowest: null, lowestPlausible: null } }
   ).split("\n")[0];
-  assert.ok(/^\[For Sale\] Weekly picks: .+ and more from a 10-record collection sale\./.test(titled));
+  assert.ok(/^\[For Sale\] .+ and 1 more from a 10-record collection sale\./.test(titled));
   assert.ok(!titled.includes("(19)"));
 });
 
@@ -180,8 +222,8 @@ test("post copy: storage and photo lines, and no long dashes anywhere", () => {
   const post = { id: 9, parent_id: null, title: "t", body: "", record_ids: [], reddit_url: null, retired_at: null, created_at: "", hold_until: iso(NOW + DAY) };
   const bodies = [
     redditMarkdown(picks, NOW),
-    redditWeeklyMarkdown(picks, 10, {}, { until: iso(NOW + DAY), now: NOW, timeZone: "UTC" }, { topShelf: true }),
-    redditUpdateMarkdown(picks, post, { now: NOW, timeZone: "UTC", topShelf: true }),
+    redditWeeklyMarkdown(picks, 10, {}, { until: iso(NOW + DAY), now: NOW, timeZone: "UTC" }),
+    redditUpdateMarkdown(picks, post, { now: NOW, timeZone: "UTC" }),
     redditUpdateMarkdown(picks, post, { now: NOW + 30 * DAY, timeZone: "UTC" }),
     redditStaleMarkdown({ ...post, kind: "weekly" }, picks, "https://reddit.com/new"),
     redditStaleMarkdown({ ...post, kind: "full" }, picks, "https://reddit.com/new"),
@@ -201,7 +243,6 @@ test("weekly post never mentions price drops, even when the pick has recent ones
   assert.equal(isRecentDrop(rec({ price: 40, prev_price: 20, updated_at: iso(NOW) }), NOW), false);
   assert.equal(dropPct(dropped), 0.5);
   const md = redditWeeklyMarkdown([dropped, rec({ id: 3 })], 10, {});
-  assert.ok(lines(md)[0].startsWith("[For Sale] Weekly picks"));
   assert.ok(!/price drop/i.test(md));
   assert.ok(!md.includes("~~"), "old prices are never shown");
 });
@@ -211,10 +252,15 @@ test("update body strikes sold rows and counts what's left", () => {
     rec({ id: 1, artist: "B", title: "Gone", sold: true }),
     rec({ id: 2, artist: "A", title: "Here" }),
   ]);
-  assert.equal(lines(md)[0], `**Weekly update:** 1 of 2 still available. Browse everything at ${SHOP_URL}`);
+  assert.equal(lines(md)[0], `**Weekly update:** 1 of 2 still available. Browse everything at ${SHOP_LINK}`);
   const rows = tableRows(md);
-  assert.equal(rows[0], "| A | Here | $30 | NM/VG+ |  | Label CAT-1, 2020 |");
+  assert.equal(rows[0], `| A | ${titleLink("Here", "2-a-here")} | $30 | NM/VG+ |  | Label CAT-1, 2020 |`);
   assert.equal(rows[1], "| ~~B~~ | ~~Gone~~ | **SOLD** | NM/VG+ |  | Label CAT-1, 2020 |");
+});
+
+test("update body doesn't link a record hidden since it was posted", () => {
+  const row = tableRows(redditUpdateMarkdown([rec({ id: 1, artist: "A", title: "Hidden", listed: false })]))[0];
+  assert.equal(row, "| A | Hidden | $30 | NM/VG+ |  | Label CAT-1, 2020 |");
 });
 
 test("retire body keeps the posted table shape under a pointer banner", () => {
@@ -226,7 +272,7 @@ test("retire body keeps the posted table shape under a pointer banner", () => {
   assert.ok(full.includes("| Artist | Title | Price | Pressing | Media | Sleeve | Notes |"));
   assert.equal(tableRows(full)[1], "| ~~Zed~~ | ~~Title 1~~ | **SOLD** | 2020 · Label CAT-1 · US | NM | VG+ | n |");
   assert.equal(tableRows(full)[0], "| Amy | Title 2 | $30 | 2020 · Label CAT-1 · US | NM | VG+ |  |");
-  assert.ok(weekly.includes("| Artist | Title | Price | Grade (M/S) | Color | Pressing (Discogs) |"));
+  assert.ok(weekly.includes("| Artist | Title | Price | Grade (M/S) | Color | Pressing |"));
   assert.equal(tableRows(weekly).length, 2);
   const held = redditStaleMarkdown({ ...post, kind: "weekly", hold_until: iso(NOW + DAY) }, posted, "https://reddit.com/new");
   assert.ok(held.startsWith("**⚠️ This post is outdated and its prices are no longer held. See my [newest post]"));
@@ -359,28 +405,59 @@ test("update body keeps the promise while it runs and says when it ended", () =>
   assert.ok(!redditUpdateMarkdown(posted).includes("hold"));
 });
 
-test("posts mention Top Shelf only while the shop has some, naming no record or price", () => {
+test("no post mentions Top Shelf, even while the shop has some", () => {
   const plain = rec({ id: 1, artist: "Can", title: "Tago Mago", price: 40 });
   const shelf = rec({ id: 2, artist: "Stick Figure", title: "Free Flow Sessions", price: 350, top_shelf: true });
-  assert.equal(hasTopShelfOnShop([plain], NOW), false);
-  assert.equal(hasTopShelfOnShop([plain, shelf], NOW), true);
-  assert.equal(hasTopShelfOnShop([plain, { ...shelf, listed: false }], NOW), false);
+  const picks = pickWeekly([plain, shelf], {}, [], { now: NOW });
+  for (const md of [
+    redditMarkdown([plain, shelf], NOW),
+    redditWeeklyMarkdown(picks, 100, {}),
+    redditUpdateMarkdown(picks),
+  ]) {
+    assert.ok(md.includes("Tago Mago"));
+    assert.ok(!/top.shelf/i.test(md));
+    assert.ok(!md.includes("Free Flow"));
+  }
+});
 
-  const note = (md: string) => lines(md).find((l) => l.startsWith("**Top Shelf:**"));
-  const weekly = redditWeeklyMarkdown([plain], 100, {}, undefined, { topShelf: true });
-  const line = note(weekly);
-  assert.ok(line, "note present");
-  assert.ok(line!.includes(TOP_SHELF_SHOP_URL));
-  assert.match(line!, /None of them are in this post/);
-  assert.ok(!/\$\d/.test(line!), "no price in the note");
-  assert.ok(!weekly.includes("Free Flow"));
-  // Below the table, never in it.
-  assert.ok(weekly.indexOf("**Top Shelf:**") > weekly.indexOf("| Artist"));
-  assert.equal(note(redditWeeklyMarkdown([plain], 100, {})), undefined);
+test("post tag: the local day plus four characters, safe in a link", () => {
+  assert.equal(newPostTag(new Date(2026, 11, 6, 9), () => 0), "1206-aaaa");
+  assert.equal(newPostTag(new Date(2026, 0, 2), () => 0.9999), "0102-9999");
+  for (let i = 0; i < 50; i++) assert.match(newPostTag(), /^\d{4}-[a-z2-9]{4}$/);
+});
 
-  assert.ok(note(redditUpdateMarkdown([plain], undefined, { topShelf: true })));
-  assert.equal(note(redditUpdateMarkdown([plain])), undefined);
-
-  assert.ok(note(redditMarkdown([plain, shelf], NOW)));
-  assert.equal(note(redditMarkdown([plain], NOW)), undefined);
+test("every shop link in a post carries its tag, and repastes keep it", () => {
+  const picks = [rec({ id: 1, artist: "Can", title: "Ege Bamyasi" })];
+  const tag = "1206-k3f9";
+  const post = {
+    id: 1,
+    kind: "weekly" as const,
+    parent_id: null,
+    title: null,
+    body: "",
+    record_ids: [1],
+    reddit_url: null,
+    retired_at: null,
+    hold_until: iso(NOW + DAY),
+    created_at: iso(NOW),
+    tag,
+  };
+  const bodies = (t: string | null) => [
+    redditMarkdown(picks, NOW, t),
+    redditWeeklyMarkdown(picks, 10, {}, { until: iso(NOW + DAY), now: NOW }, t),
+    redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW }),
+    redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW + 30 * DAY }),
+    redditStaleMarkdown({ ...post, tag: t }, picks, "https://reddit.com/new"),
+  ];
+  const campaigns = (md: string) =>
+    [...md.matchAll(/\]\(([^)]+)\)/g)]
+      .map((m) => new URL(m[1]))
+      .filter((u) => u.origin === SHOP_URL)
+      .map((u) => u.searchParams.get("utm_campaign"));
+  for (const md of bodies(tag)) {
+    assert.ok(campaigns(md).length >= 2);
+    assert.ok(campaigns(md).every((c) => c === tag), md);
+  }
+  // A post from before tags stays as it was.
+  for (const md of bodies(null)) assert.ok(!md.includes("utm_campaign"));
 });

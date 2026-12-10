@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { COVER_LIFT, CoverTransition } from "../page-transitions";
 import { PRICE_BANDS, inPriceBand, isNew, isOnHold } from "@/lib/record-info";
 import { SELLER_INFO } from "@/lib/records";
 import {
@@ -19,11 +20,14 @@ import {
   itemSpecShort,
   itemSubtitle,
   posterYear,
+  itemName,
 } from "@/lib/items";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
+import { StackedName } from "./stacked-name";
 import {
   BundleBar,
   BundleToggle,
+  HeldRequest,
   BuyDialog,
   PhotoLightbox,
   initials,
@@ -120,7 +124,7 @@ const CONFIG: Record<Exclude<ItemKind, "record">, KindConfig> = {
       { param: "cond", label: "Condition", valueOf: (r) => r.condition?.trim() || null },
     ],
     sorts: [
-      { value: "brand", label: "Sort: Brand A–Z", compare: byName },
+      { value: "brand", label: "Sort: Brand A to Z", compare: byName },
       { value: "price-asc", label: "Price: low → high", compare: byPriceAsc },
       { value: "price-desc", label: "Price: high → low", compare: byPriceDesc },
       { value: "newest", label: "Newest arrivals", compare: byNewest },
@@ -352,19 +356,16 @@ export default function ItemsClient({
         <div className="record-price-row">
           {r.sold ? null : <span className="record-price">${r.price}</span>}
           <Link href={itemPath(r)}>
-            Details<span className="visually-hidden"> for {r.artist} — {r.title}</span> →
+            Details<span className="visually-hidden"> for {itemName(r.artist, r.title)}</span> →
           </Link>
         </div>
 
         {r.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
-          <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in case it falls
-            through.
-          </p>
+          <HeldRequest onRequest={() => setBuySheet({ kind: "single", record: r })} />
         ) : (
           <>
             <BundleToggle
@@ -396,14 +397,17 @@ export default function ItemsClient({
           key={r.id}
           id={`r-${r.id}`}
           href={href}
+          transitionTypes={COVER_LIFT}
           className={`card elev-sm record-compact ${r.sold ? "is-sold" : ""} ${
             inBundle ? "is-selected" : ""
           } ${highlightId === r.id ? "is-highlighted" : ""}`}
-          aria-label={`${r.artist} — ${r.title}, ${r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`}`}
+          aria-label={`${itemName(r.artist, r.title)}, ${r.sold ? "sold" : `$${r.price}${held ? ", on hold" : ""}`}`}
         >
           <span className="record-compact-cover" style={cover ? undefined : { background: tint.bg }}>
             {cover ? (
-              <Image src={cover} alt="" width={300} height={400} sizes="(min-width: 640px) 160px, 33vw" />
+              <CoverTransition id={r.id}>
+                <Image src={cover} alt="" width={300} height={400} sizes="(min-width: 640px) 160px, 33vw" />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }}>
                 {initials(r.artist)}
@@ -421,7 +425,7 @@ export default function ItemsClient({
             ) : null}
           </span>
           <span className="record-compact-title">
-            {r.artist} — {r.title}
+            <StackedName artist={r.artist} title={r.title} />
           </span>
           <span className="record-compact-price">
             {r.sold ? null : `$${r.price}`}
@@ -441,19 +445,22 @@ export default function ItemsClient({
         <div className="record-cover-wrap">
           <Link
             href={href}
+            transitionTypes={COVER_LIFT}
             className="record-cover"
             style={cover ? undefined : { background: tint.bg }}
             tabIndex={-1}
             aria-hidden="true"
           >
             {cover ? (
-              <Image
-                src={cover}
-                alt=""
-                width={600}
-                height={800}
-                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
-              />
+              <CoverTransition id={r.id}>
+                <Image
+                  src={cover}
+                  alt=""
+                  width={600}
+                  height={800}
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 100vw"
+                />
+              </CoverTransition>
             ) : (
               <span className="initials" style={{ color: tint.text }}>
                 {initials(r.artist)}
@@ -480,7 +487,7 @@ export default function ItemsClient({
                 key={url}
                 type="button"
                 onClick={() => openLightbox(r, i + 1)}
-                aria-label={`View photo ${i + 2} of ${r.artist} — ${r.title}`}
+                aria-label={`View photo ${i + 2} of ${itemName(r.artist, r.title)}`}
               >
                 <Image src={url} alt="" width={150} height={150} sizes="(min-width: 640px) 90px, 25vw" />
               </button>
@@ -490,8 +497,8 @@ export default function ItemsClient({
 
         <div>
           <div className="record-title">
-            <Link href={href}>
-              {r.artist} — {r.title}
+            <Link href={href} transitionTypes={COVER_LIFT}>
+              <StackedName artist={r.artist} title={r.title} />
             </Link>
           </div>
           <div className="record-meta">{itemSubtitle(r)}</div>

@@ -66,6 +66,14 @@ export function kindFromPrefix(prefix: string): ItemKind | null {
   return hit ? hit[0] : null;
 }
 
+// An item's name on one line in shop text: page titles, alt text, captions.
+// Cards stack artist over title instead (StackedName in the shop). Buyer
+// request messages keep their " — " fields: the admin's DM parser
+// (lib/order-parse.ts) splits on them.
+export function itemName(artist: string, title: string) {
+  return `${artist} · ${title}`;
+}
+
 // Public path on curiouserrecords.com; proxy.ts rewrites it under /records.
 export function itemPath(r: Pick<DbRecord, "id" | "artist" | "title"> & Kinded) {
   const slug = recordSlug(r);

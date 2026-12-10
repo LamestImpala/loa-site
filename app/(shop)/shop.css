@@ -75,6 +75,8 @@
   --font-heading: var(--font-fell), Georgia, serif;
   --font-caps: var(--font-fell-sc), Georgia, serif;
   --font-body: var(--font-alice), Georgia, serif;
+  /* Dollar amounts: full-height figures (see the note in layout.tsx). */
+  --font-figures: var(--font-caslon), var(--font-fell), Georgia, serif;
 
   --space-1: 4.4px;
   --space-2: 8.8px;
@@ -180,21 +182,20 @@ html:has(.shop) {
   cursor: not-allowed;
 }
 .shop .btn-primary {
-  background: var(--color-accent);
+  background-color: var(--color-accent);
   color: var(--color-bg);
+  --fill: var(--color-accent-800);
 }
 .shop .btn-primary:hover {
-  background: var(--color-accent-600);
   color: var(--color-bg);
 }
-.shop .btn-primary:active {
-  background: var(--color-accent-700);
+.shop .btn-primary:active:not(:disabled) {
+  --fill: var(--color-accent-900);
+  background-size: 100% 100%;
 }
 .shop .btn-secondary {
   border-color: var(--color-divider);
-}
-.shop .btn-secondary:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  --fill: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
 .shop .btn-ghost {
   color: var(--color-accent);
@@ -261,9 +262,6 @@ html:has(.shop) {
   background: var(--color-accent);
   color: var(--color-bg);
 }
-.shop .seg-opt[aria-pressed="false"]:hover {
-  background: color-mix(in srgb, var(--color-text) 7%, transparent);
-}
 
 /* — cards — */
 .shop .card {
@@ -321,6 +319,94 @@ html:has(.shop) {
   cursor: pointer;
   font-family: var(--font-body);
   font-size: 13.5px;
+  --fill: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+/* The lit chip and Top Shelf keep their own colours: a deeper shade of each. */
+.shop button.tag-accent {
+  --fill: var(--color-accent-300);
+}
+.shop button.tag-top-shelf {
+  --fill: var(--color-accent-2-700);
+}
+
+/* — hover and focus —
+   Every control answers the pointer with more than a colour. Chips, the
+   switches and the letters fill from the left; primary buttons wipe a
+   deeper maroon in and draw a gold rule just inside their edge, the
+   sheet's double rule in small; a control that is already lit draws the
+   rule alone; the section links grow the underline the current one wears.
+   Keyboard focus gets the same. Hover only where there is a real pointer,
+   so a tap on a phone leaves nothing stuck; instant when motion is
+   reduced (see the reduced-motion block). */
+.shop .btn-primary,
+.shop .btn-secondary,
+.shop button.tag,
+.shop .seg-opt,
+.shop .shop-letter {
+  background-image: linear-gradient(var(--fill, transparent), var(--fill, transparent));
+  background-repeat: no-repeat;
+  background-size: 0% 100%;
+  transition:
+    background-size 180ms ease-out,
+    box-shadow 180ms ease-out,
+    border-color 180ms ease-out;
+}
+.shop .seg-opt,
+.shop .shop-letter {
+  --fill: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.shop .btn-primary:focus-visible,
+.shop .btn-secondary:focus-visible,
+.shop button.tag:focus-visible,
+.shop .seg-opt[aria-pressed="false"]:focus-visible,
+.shop .shop-letter[aria-pressed="false"]:focus-visible {
+  background-size: 100% 100%;
+}
+.shop .btn-primary:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--fill),
+    inset 0 0 0 3px var(--color-accent-2-400);
+}
+.shop .seg-opt[aria-pressed="true"]:focus-visible,
+.shop .shop-letter[aria-pressed="true"]:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--color-accent),
+    inset 0 0 0 3px var(--color-accent-2-300);
+}
+@media (hover: hover) {
+  .shop .btn-primary:hover:not(:disabled),
+  .shop .btn-secondary:hover:not(:disabled),
+  .shop button.tag:hover,
+  .shop .seg-opt[aria-pressed="false"]:hover,
+  .shop .shop-letter[aria-pressed="false"]:hover:not(:disabled) {
+    background-size: 100% 100%;
+  }
+  .shop .btn-primary:hover:not(:disabled) {
+    box-shadow:
+      inset 0 0 0 2px var(--fill),
+      inset 0 0 0 3px var(--color-accent-2-400);
+  }
+  .shop .seg-opt[aria-pressed="true"]:hover,
+  .shop .shop-letter[aria-pressed="true"]:hover {
+    box-shadow:
+      inset 0 0 0 2px var(--color-accent),
+      inset 0 0 0 3px var(--color-accent-2-300);
+  }
+  .shop .shop-letter:hover:not(:disabled) {
+    border-color: var(--color-accent);
+  }
+  .shop .cr-celestial__toggle:hover:not(:disabled) {
+    background: var(--color-neutral-900);
+    box-shadow:
+      inset 0 0 0 2px var(--color-neutral-900),
+      inset 0 0 0 3px var(--color-accent-2);
+  }
+  .shop-nav-links a:hover {
+    color: var(--color-accent-700);
+  }
+  .shop-nav-links a:hover::after {
+    transform: none;
+  }
 }
 
 /* ── Page scaffolding ─────────────────────────────────────────────── */
@@ -365,6 +451,13 @@ html:has(.shop) {
   height: 56px;
   object-fit: contain;
   margin-block: -6px;
+  transition: transform 0.25s ease;
+}
+/* The emblem answers the pointer like the hero one does: a slight lift and
+   a tip of the hat toward the name. */
+.shop-nav-home:hover .shop-nav-logo,
+.shop-nav-home:focus-visible .shop-nav-logo {
+  transform: scale(1.08) rotate(-4deg);
 }
 .shop-nav-brand {
   font-family: var(--font-heading);
@@ -390,20 +483,37 @@ html:has(.shop) {
   letter-spacing: 0.06em;
 }
 .shop-nav-links a {
+  position: relative;
   font-weight: 400;
   color: var(--color-neutral-800);
-  padding-bottom: 2px;
-  border-bottom: 2px solid transparent;
+  padding-bottom: 4px;
 }
-.shop-nav-links a:hover {
-  color: var(--color-accent-700);
+/* The underline is drawn, not a border, so a hover can grow it from the
+   middle out (the hover rule is with the others, near the tags). */
+.shop-nav-links a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 180ms ease-out;
 }
 .shop-nav-links a[aria-current="page"] {
   color: var(--color-accent-700);
-  border-bottom-color: currentColor;
+}
+.shop-nav-links a[aria-current="page"]::after,
+.shop-nav-links a:focus-visible::after {
+  transform: none;
 }
 .shop-footer-bottom a {
   color: inherit;
+}
+/* The contact address in the nav: a full 24px tall hit area. */
+.shop a.shop-nav-email {
+  padding-block: 3px;
 }
 
 /* Posters are portrait: show the whole print on parchment, never a square crop. */
@@ -450,6 +560,57 @@ html:has(.shop) {
     text-align: left;
   }
 }
+/* Phones: the away line first, then when it ships on a line of its own
+   (shipping-pause.tsx). Under 400px that second line waits for a tap on
+   "When it ships", so the notice stays one line over the hero. */
+.shop .shop-notice-more {
+  display: none;
+}
+@media (max-width: 640px) {
+  .shop-notice-rest {
+    display: block;
+  }
+}
+@media (max-width: 399px) {
+  .shop-notice {
+    padding-block: var(--space-2);
+  }
+  .shop-notice:not(.is-open) .shop-notice-rest {
+    display: none;
+  }
+  .shop .shop-notice-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 24px;
+    margin-left: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--color-accent-700);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  /* The same small chevron as "More filters". */
+  .shop .shop-notice-more::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  /* Opened, the whole sentence runs on and the switch closes it. */
+  .shop-notice.is-open .shop-notice-rest {
+    display: inline;
+  }
+  .shop .shop-notice.is-open .shop-notice-more::after {
+    transform: translateY(1px) rotate(-135deg);
+  }
+}
 
 /* Title plate: one night sky across the window. The emblem and the copy
    stand at left on the sky itself; the celestial-observatory engraving
@@ -473,8 +634,10 @@ html:has(.shop) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  /* Tall enough for the whole scene, moon to rabbit. */
-  min-height: clamp(300px, 25vw, 360px);
+  /* Tall enough for the whole scene, moon to rabbit, and no taller than
+     the copy needs: every pixel here keeps the covers off the first
+     screen. */
+  min-height: clamp(300px, 23vw, 330px);
 }
 .shop-hero-copy {
   /* Over the engraving's faded edge. */
@@ -485,7 +648,7 @@ html:has(.shop) {
   /* Stops short of the moon, which starts about two-thirds across. */
   max-width: 62%;
   /* Left edge lines up with the 1200px shell below. */
-  padding: var(--space-4) var(--space-6) var(--space-4)
+  padding: var(--space-3) var(--space-6) var(--space-3)
     max(var(--space-8), calc(50vw - 600px + var(--space-8)));
   /* The emblem stands at left with the copy stacked beside it, like a
      book-plate and its legend. */
@@ -690,8 +853,10 @@ html:has(.shop) {
   font-size: 13px;
   letter-spacing: 0.02em;
 }
-.shop .cr-celestial__toggle:hover:not(:disabled) {
-  background: var(--color-neutral-900);
+.shop .cr-celestial__toggle {
+  transition:
+    background-color 180ms ease-out,
+    box-shadow 180ms ease-out;
 }
 .shop .cr-celestial__toggle:focus-visible {
   outline-color: var(--color-ink-text);
@@ -710,6 +875,19 @@ html:has(.shop) {
 }
 .shop-hero h1 em {
   color: var(--color-accent-2-300);
+  /* Fell's italic isn't preloaded (layout.tsx), so on a first visit this
+     can paint in a stand-in before it arrives. The stock stand-in is a
+     slanted Times about a fifth wider, so the headline lost a line when
+     Fell came in (a layout shift). This one is Times' own italic scaled
+     to Fell italic's width. The family name is next/font's. */
+  font-family: "IM Fell English", "IM Fell English Italic Fallback",
+    var(--font-heading);
+}
+@font-face {
+  font-family: "IM Fell English Italic Fallback";
+  font-style: italic;
+  src: local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT");
+  size-adjust: 84%;
 }
 /* The seller in two sentences, from "About the seller" in the footer. */
 .shop-hero-story {
@@ -873,6 +1051,30 @@ html:has(.shop) {
   color: var(--color-neutral-700);
 }
 
+/* "Just in" on wider screens: the heading beside its rail rather than
+   over it, a line less between the hero and the covers. */
+@media (min-width: 641px) {
+  .shop-just-in {
+    padding-bottom: var(--space-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-6);
+  }
+  .shop-just-in .shop-section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    max-width: 11.5em;
+    margin: 0;
+    /* Level with the chips, not the rail's scrollbar gutter under them. */
+    padding-bottom: var(--space-3);
+  }
+  .shop-just-in .shop-section-head .shop-muted {
+    line-height: 1.3;
+  }
+}
+
 /* — price-drop rail — */
 .shop-drops {
   display: flex;
@@ -933,6 +1135,27 @@ html:has(.shop) {
 .shop-drop-chip .name {
   font-weight: 600;
 }
+/* Cards write a name as artist over title (stacked-name.tsx) instead of
+   joining the two with a dash; the title sits a shade lighter, as in the
+   covers grid. */
+.name-stack-artist,
+.name-stack-title {
+  display: block;
+}
+.name-stack-title {
+  color: var(--color-neutral-700);
+}
+.record-compact-title .name-stack-artist,
+.record-compact-title .name-stack-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The chip's price, in the figures face rather than the tag's small caps. */
+.shop .shop-drop-chip .tag {
+  font-family: var(--font-figures);
+  font-size: 16px;
+  letter-spacing: 0;
+}
 
 /* — controls — */
 .shop-controls {
@@ -987,13 +1210,68 @@ html:has(.shop) {
   align-items: center;
 }
 /* Wraps the collections so phones can put the way into the crate beside
-   them (see the 640px block). Wider screens have the view switch, so here
-   the wrapper and its button step aside. */
+   them (see the 640px block). Wider screens have the view switch, so the
+   crate button steps aside there, and the collections share the line with
+   the count and "More filters". */
 .shop-quick-row {
-  display: contents;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
 }
 .shop .shop-crate-entry {
   display: none;
+}
+.shop-more-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+.shop-more-bar .shop-muted {
+  white-space: nowrap;
+}
+/* Sized to the collection chips beside it, not the selects above. */
+.shop .shop-more-toggle {
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.shop .shop-more-toggle[aria-expanded="true"] {
+  border-color: var(--color-accent-300);
+  color: var(--color-accent-700);
+}
+.shop-more-caret {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 180ms ease-out;
+}
+.shop-more-toggle[aria-expanded="true"] .shop-more-caret {
+  transform: translateY(1px) rotate(-135deg);
+}
+/* Condition, price, decade and the letters: folded until opened. The column
+   may not outgrow the panel: an auto one takes the full width of the nowrap
+   letters on phones, which leaves them nothing to scroll. */
+.shop-more-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.shop-more-panel[hidden] {
+  display: none;
+}
+/* The count and "Clear filters" live in the bar above on wider screens;
+   phones keep them here, at the foot of their opened panel. */
+@media (min-width: 641px) {
+  .shop .shop-letter-row > .shop-muted,
+  .shop .shop-letter-row > .btn {
+    display: none;
+  }
 }
 .shop-letter-row {
   display: flex;
@@ -1025,9 +1303,6 @@ html:has(.shop) {
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-}
-.shop-letter:hover:not(:disabled) {
-  border-color: var(--color-accent);
 }
 .shop-letter:disabled {
   color: var(--color-neutral-500);
@@ -1279,13 +1554,22 @@ html:has(.shop) {
 }
 .record-prev-price {
   text-decoration: line-through;
-  color: var(--color-neutral-600);
-  font-size: 15px;
+  color: var(--color-neutral-700);
+  font-family: var(--font-figures);
+  font-size: 16px;
 }
 .record-price {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 28px;
   line-height: 1;
+}
+/* Digits inside a name set in IM Fell (figures.tsx): the figures face, so
+   "30" does not read as "3o". */
+.shop .fig {
+  font-family: var(--font-figures);
+  /* Caslon's figures stand taller than Fell's capitals at one size; this
+     brings them level. */
+  font-size: 0.88em;
 }
 .record-price-row a {
   margin-left: auto;
@@ -1302,7 +1586,7 @@ html:has(.shop) {
   margin: 0;
 }
 .record-buy-hint {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--color-neutral-700);
   margin: 0;
 }
@@ -1323,14 +1607,26 @@ html:has(.shop) {
   z-index: 5;
   padding-block: var(--space-1);
   background: var(--color-bg);
+  /* The band runs a little past the grid on both sides, so the engraved
+     capitals (J and Q swash wide of their box) sit inside it, and it clips
+     what it holds: every earlier letter stays pinned in the same spot
+     underneath, and their tails used to show as stray marks. */
+  margin-inline: calc(var(--space-3) * -1);
+  padding-inline: var(--space-3);
+  overflow: clip;
 }
 /* Pinned to the top of the window (records-client.tsx sets this), it covers
-   everything sliding under it, a hovered card included. */
+   everything sliding under it, a hovered card included. A hairline along
+   its bottom marks the edge the cards pass beneath. It is drawn inside the
+   band, so each newer letter's band covers the ones pinned beneath it; an
+   outside shadow stacked them into one dark rule. */
 .shop .shop-letter-sep.is-pinned {
   z-index: 7;
+  box-shadow: inset 0 -1px 0 var(--color-divider);
 }
+/* Just under the condensed bar, whose height records-client.tsx measures. */
 .shop-grid.has-sticky-bar .shop-letter-sep {
-  top: 56px;
+  top: var(--shop-bar-h, 56px);
 }
 .shop .shop-letter-sep::after {
   content: "";
@@ -1463,13 +1759,50 @@ html:has(.shop) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 12px;
   padding: 2px 7px;
   background: color-mix(in srgb, var(--color-ink) 82%, transparent);
   color: var(--color-ink-text);
 }
-.record-compact-title {
+/* How many discs are in the sleeve ("LP", "2×LP", "2×LP + 7″"). Dark on
+   any sleeve like the photo badge; Covers view keeps it in the top-right
+   corner (status top-left, photo bottom-left, add button bottom-right),
+   Cards view bottom-left (New arrival has the top-right). */
+.shop .record-disc-count {
+  /* Caslon's lining figures, like the prices: IM Fell's old-style "2"
+     sits lower-case small beside "LP". */
+  font-family: var(--font-figures);
   font-size: 12px;
+  padding: 2px 7px;
+  font-variant-numeric: lining-nums;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--color-ink) 82%, transparent);
+  color: var(--color-ink-text);
+}
+.record-cover-tags {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  right: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 3px 4px;
+  pointer-events: none;
+}
+.record-cover-tags .record-mini-badge {
+  position: static;
+}
+.record-cover-tags .record-disc-count {
+  margin-left: auto;
+}
+.record-badge-bl {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+}
+.record-compact-title {
+  font-size: 13.5px;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -1481,7 +1814,7 @@ html:has(.shop) {
 .record-compact-names {
   display: grid;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.3;
 }
 .record-compact-artist {
@@ -1500,8 +1833,9 @@ html:has(.shop) {
 }
 .record-compact-price {
   margin-top: auto;
-  font-family: var(--font-heading);
-  font-size: 15px;
+  font-family: var(--font-figures);
+  font-size: 19px;
+  line-height: 1.25;
 }
 .record-compact.is-sold .record-compact-cover {
   filter: grayscale(1) opacity(0.7);
@@ -1532,7 +1866,7 @@ html:has(.shop) {
 .record-compact-grade {
   margin-left: 6px;
   font-family: var(--font-body);
-  font-size: 11px;
+  font-size: 13px;
   color: var(--color-neutral-700);
 }
 
@@ -1665,7 +1999,7 @@ html:has(.shop) {
   margin-top: 0;
 }
 .rp-buy-fine {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-neutral-700);
   margin: 0;
 }
@@ -1705,7 +2039,7 @@ html:has(.shop) {
     font-size: 26px;
   }
   .rp-buybar-ship {
-    font-size: 12px;
+    font-size: 13px;
     white-space: nowrap;
     color: var(--color-neutral-700);
   }
@@ -1783,7 +2117,7 @@ html:has(.shop) {
     font-size: 24px;
   }
   .rp-buybar.is-desk .rp-buybar-ship {
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--color-neutral-700);
   }
   .rp-buybar.is-desk .record-select {
@@ -1866,24 +2200,58 @@ html:has(.shop) {
   margin: 0 0 var(--space-1);
 }
 .rp-note footer {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-neutral-700);
 }
-/* What Top Shelf means, above the list while its chip is picked */
-.shop-top-shelf-note {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2) var(--space-3);
-  flex-wrap: wrap;
+/* What Top Shelf means, above the list while its chip is picked. Set like a
+   book's epigraph, not a box: the brass plate between two gold rules, the
+   note in Fell italic beneath. (Not a .card: .shop .card stacks its children
+   and would outrank these rules.) */
+.shop .shop-top-shelf-note {
   margin: 0 0 var(--space-4);
-  padding: var(--space-3) var(--space-4);
+  text-align: center;
 }
-.shop-top-shelf-note p {
-  margin: 0;
-  flex: 1 1 20rem;
-  font-size: 15px;
-  line-height: 1.5;
+.shop .shop-top-shelf-note-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+/* Gold rules that fade out toward the page edges, a star where each meets
+   the plate. */
+.shop .shop-top-shelf-note-head::before,
+.shop .shop-top-shelf-note-head::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    to var(--fade, left),
+    var(--color-accent-2),
+    transparent
+  );
+}
+.shop .shop-top-shelf-note-head::after {
+  --fade: right;
+}
+.shop .shop-top-shelf-note .tag::before,
+.shop .shop-top-shelf-note .tag::after {
+  content: "✦";
+  font-size: 8px;
+  color: var(--color-accent-2-300);
+}
+.shop .shop-top-shelf-note .tag {
+  gap: 7px;
+  padding: 3px 10px;
+}
+.shop .shop-top-shelf-note p {
+  margin: 0 auto;
+  max-width: 44rem;
+  font-family: var(--font-heading);
+  font-style: italic;
+  font-size: 17px;
+  line-height: 1.4;
   color: var(--color-neutral-800);
+  text-wrap: balance;
 }
 .rp-top-shelf {
   margin: 0 0 var(--space-4);
@@ -1907,8 +2275,8 @@ html:has(.shop) {
 }
 .shop .rp-side h3 {
   font-family: var(--font-body);
-  font-size: 12px;
-  letter-spacing: 0.12em;
+  font-size: 13px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--color-neutral-700);
   margin-bottom: var(--space-1);
@@ -1962,6 +2330,41 @@ html:has(.shop) {
 .rp-related-head a {
   font-size: 14px;
 }
+/* Small record page links get at least 24px to tap (WCAG 2.5.8) without
+   moving anything. On a link inside running text, block padding grows the
+   hit area but not the line. On a flex item (the crumbs, "See all"), a
+   matching negative margin takes the padding back out of the layout. */
+.rp-fine a,
+.rp-terms a,
+.shop-terms-list a {
+  padding-block: 5px;
+}
+.rp-crumbs a,
+.rp-related-head a,
+.shop-nav a.shop-nav-email {
+  padding-block: 4px;
+  margin-block: -4px;
+}
+/* The artist link can be as short as "U2": it also gets a 24px minimum
+   width, and the same block padding as the fine print. */
+.rp-artist a {
+  display: inline-block;
+  min-width: 24px;
+  padding-block: 3px;
+  margin-block: -3px;
+}
+/* The same for the home page's small in-page links and the collection
+   chips (the phone already gives those chips a 44px hit area). */
+.shop .shop-hero-meta a,
+.shop-buying-strip-line > a,
+.shop .shop-quote-more {
+  padding-block: 3px;
+  margin-block: -3px;
+}
+.shop .shop-chip-row button.tag {
+  min-height: 24px;
+  margin-block: -1px;
+}
 .rp-related-grid {
   list-style: none;
   margin: var(--space-2) 0 0;
@@ -1977,6 +2380,7 @@ html:has(.shop) {
   text-decoration: none;
 }
 .rp-related-cover {
+  position: relative;
   display: block;
   aspect-ratio: 1;
   overflow: hidden;
@@ -1993,6 +2397,12 @@ html:has(.shop) {
 .rp-related-card:hover .rp-related-cover img {
   transform: scale(1.03);
 }
+/* "2×LP", in the corner the Covers view keeps it. */
+.rp-related-cover .record-disc-count {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+}
 .rp-related-title {
   font-size: 14px;
   line-height: 1.3;
@@ -2006,10 +2416,14 @@ html:has(.shop) {
   font-size: 13px;
   color: var(--color-neutral-700);
 }
+.rp-related-meta {
+  align-items: baseline;
+}
 .rp-related-meta span:first-child {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   color: var(--color-text);
-  font-size: 15px;
+  font-size: 18px;
+  line-height: 1.25;
 }
 @media (max-width: 760px) {
   .rp-top {
@@ -2135,6 +2549,9 @@ html:has(.shop) {
   padding: 0;
   max-height: 40vh;
   overflow-y: auto;
+  /* The remove button's touch target reaches 8px past the row; without
+     this the list grew a sideways scrollbar under the last item. */
+  overflow-x: hidden;
   display: grid;
   gap: var(--space-2);
 }
@@ -2151,6 +2568,8 @@ html:has(.shop) {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  font-family: var(--font-figures);
+  font-size: 17px;
 }
 .shop .shop-dialog-item-remove {
   position: relative;
@@ -2186,7 +2605,7 @@ html:has(.shop) {
   gap: var(--space-3);
 }
 .shop-dialog-total strong {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 22px;
   font-weight: 400;
 }
@@ -2384,7 +2803,7 @@ html:has(.shop) {
 .record-select-remove {
   margin-left: var(--space-2);
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: 13.5px;
   text-decoration: underline;
   text-underline-offset: 3px;
   color: var(--color-neutral-700);
@@ -2417,7 +2836,9 @@ html:has(.shop) {
   font-size: 15px;
 }
 .shop-bundle-summary strong {
-  font-weight: 700;
+  font-family: var(--font-figures);
+  font-size: 19px;
+  font-weight: 400;
 }
 .shop-bundle-shipnote {
   font-size: 13px;
@@ -2426,6 +2847,26 @@ html:has(.shop) {
 }
 
 /* — the garden wall — */
+/* The garden and celestial-strip art: WebP for every browser, AVIF (about
+   half the bytes) where image-set() can pick it. Phones get small cuts:
+   the wall is a thin band above an edge-to-edge sheet there and the strip
+   is 40px tall. The footer draws the same garden file, so a page downloads it
+   once. GardenWall preloads the wide AVIF (shop-hero.tsx): keep its path
+   and the 640px break in step with it. */
+.shop {
+  --garden-art: url("/images/brand/garden-indigo-1536.webp");
+  --garden-art-avif: url("/images/brand/garden-indigo-1536.avif");
+  --band-art: url("/images/brand/celestial-1536.webp");
+  --band-art-avif: url("/images/brand/celestial-1536.avif");
+}
+@media (max-width: 640px) {
+  .shop {
+    --garden-art: url("/images/brand/garden-indigo-640.webp");
+    --garden-art-avif: url("/images/brand/garden-indigo-640.avif");
+    --band-art: url("/images/brand/celestial-800.webp");
+    --band-art-avif: url("/images/brand/celestial-800.avif");
+  }
+}
 /* Everything below the hero hangs on the midnight-garden engraving as an
    ivory sheet. The art is one scene, not a tile: a single screen-tall layer
    (.shop-garden-art) that is pinned to the viewport while the sheet scrolls
@@ -2441,7 +2882,6 @@ html:has(.shop) {
   --garden-gap-top: clamp(24px, 2.8vw, 44px);
   --garden-gap-bottom: clamp(24px, 2.8vw, 44px);
   --garden-gutter: clamp(0px, 4vw, 120px);
-  --garden-art: url("/images/brand/garden-indigo-1536.webp");
   --garden-art-width: 1536px;
   position: relative;
   isolation: isolate;
@@ -2533,8 +2973,7 @@ html:has(.shop) {
   inset: 0 0 7px;
   /* Scaled to the window's width; the slice runs through the armillary's
      gold rings and the record held inside them. */
-  background: url("/images/brand/celestial-1536.webp") 50% var(--band-y, 30%) /
-    cover no-repeat;
+  background: var(--band-art) 50% var(--band-y, 30%) / cover no-repeat;
 }
 .shop-celestial-band::after {
   content: "";
@@ -2551,9 +2990,6 @@ html:has(.shop) {
 @media (max-width: 640px) {
   .shop-celestial-band {
     --band-height: 40px;
-  }
-  .shop-celestial-band::before {
-    background-image: url("/images/brand/celestial-960.webp");
   }
 }
 
@@ -2572,8 +3008,8 @@ html:has(.shop) {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("/images/brand/garden-indigo-1000.webp") 50% 62% / max(1000px, 100%)
-    auto no-repeat;
+  /* Cover, so however tall the footer runs the art never ends inside it. */
+  background: var(--garden-art) 50% 62% / cover no-repeat;
   -webkit-mask-image: linear-gradient(
     to right,
     rgb(0 0 0 / 0.8) 0,
@@ -2589,22 +3025,38 @@ html:has(.shop) {
     rgb(0 0 0 / 0.8) 100%
   );
 }
+/* After the art's own rules: their background shorthands reset the image. */
+@supports (background-image: image-set(url("a.avif") type("image/avif"))) {
+  .shop-garden-art::before,
+  .shop-footer::before {
+    background-image: image-set(
+      var(--garden-art-avif) type("image/avif"),
+      var(--garden-art) type("image/webp")
+    );
+  }
+  .shop-celestial-band::before {
+    background-image: image-set(
+      var(--band-art-avif) type("image/avif"),
+      var(--band-art) type("image/webp")
+    );
+  }
+}
 .shop-footer a {
   color: var(--color-accent-2-300);
 }
 .shop-footer a:hover {
   color: var(--color-accent-2-200);
 }
+/* About the seller and the grade cheat-sheet side by side, the grades in
+   two columns, so the two end close together instead of the story leaving
+   a tall gap beside nine grades in one narrow column. */
 .shop-footer-inner {
   max-width: 1200px;
   margin: 0 auto;
-  display: flex;
-  gap: calc(var(--space-8) + var(--space-2));
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-.shop-footer-about {
-  flex: 1 1 420px;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--space-6) calc(var(--space-8) + var(--space-2));
+  align-items: start;
 }
 .shop-footer-about h2 {
   font-size: 28px;
@@ -2617,21 +3069,85 @@ html:has(.shop) {
   margin: 0;
   color: var(--color-ink-muted);
 }
+.shop-footer-about p + p {
+  margin-top: var(--space-2);
+}
 .shop-footer-grades {
-  flex: 0 1 320px;
   font-size: 14.5px;
-  line-height: 1.7;
+  line-height: 1.6;
   color: var(--color-ink-muted);
 }
+/* Set level with the "About the seller" heading beside it. */
 .shop-footer-grades .head {
-  font-weight: 700;
-  margin-bottom: var(--space-2);
+  font-family: var(--font-caps);
+  font-size: 19px;
+  letter-spacing: 0.03em;
+  color: var(--color-ink-text);
+  margin: 6px 0 var(--space-3);
+}
+.shop-footer-grades-list {
+  column-count: 2;
+  column-gap: var(--space-6);
+}
+.shop-footer-grades-list > div {
+  break-inside: avoid;
+  padding-bottom: 6px;
+}
+/* Links inside a sentence are underlined: by colour alone the gold read
+   too close to the grey text around it (axe link-in-text-block). */
+.shop .shop-footer-about p a,
+.shop .shop-footer-bottom p a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* Every footer link gets at least a 24px tall hit area, without moving
+   the lines of text around it. */
+.shop .shop-footer a {
+  padding-block: 5px;
 }
 .shop-footer-bottom {
   max-width: 1200px;
   margin: var(--space-8) auto 0;
-  font-size: 13px;
-  color: color-mix(in srgb, var(--color-ink-muted) 75%, transparent);
+  padding-top: var(--space-4);
+  border-top: 1px solid
+    color-mix(in srgb, var(--color-accent-2) 35%, transparent);
+  font-size: 15px;
+  color: color-mix(in srgb, var(--color-ink-muted) 80%, transparent);
+}
+.shop-footer-bottom p {
+  margin: var(--space-1) 0 0;
+}
+/* The shop's pages, dot-separated. The dots are drawn, not links, and
+   are not read out. */
+.shop-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+}
+.shop .shop-footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-block: 0;
+}
+.shop-footer-links a + a {
+  position: relative;
+  margin-left: 22px;
+}
+.shop-footer-links a + a::before {
+  content: "·";
+  content: "·" / "";
+  position: absolute;
+  left: -14px;
+  color: color-mix(in srgb, var(--color-ink-muted) 80%, transparent);
+  pointer-events: none;
+}
+@media (max-width: 900px) {
+  .shop-footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Tablets and phones: the scene becomes a landscape strip on top; the
@@ -2702,8 +3218,15 @@ html:has(.shop) {
     --garden-gap-top: 14px;
     --garden-gap-bottom: 0px;
     --garden-gutter: 0px;
-    --garden-art: url("/images/brand/garden-indigo-1000.webp");
     --garden-art-width: 900px;
+  }
+  /* Only that band shows: the sheet covers the rest of the wall edge to
+     edge. So the art layer is the band's height, not a pinned screen,
+     which saves painting a screen of art no one sees (and kept the hidden
+     garden as the phone's Largest Contentful Paint, seconds in). The art
+     keeps its size and top edge, so the band looks the same. */
+  .shop-garden-art::before {
+    height: calc(var(--garden-gap-top) + 50px);
   }
   .shop-garden-sheet {
     padding-top: var(--space-4);
@@ -2724,11 +3247,23 @@ html:has(.shop) {
   .shop-hero-copy > .shop-hero-logo {
     display: none;
   }
-  /* Phones keep the short band so the listings stay on the first screen:
-     the story is in "About the seller" and the records are a thumb away. */
-  .shop-hero-story,
-  .shop-hero-actions {
+  /* Phones keep the band short: the story's first sentence, then the
+     button to the records (the rest of the story is in "About the
+     seller"). */
+  .shop-hero-story {
+    margin-bottom: var(--space-2);
+    font-size: 15.5px;
+    line-height: 1.45;
+  }
+  .shop-hero-story-more {
     display: none;
+  }
+  .shop-hero-actions {
+    margin-bottom: var(--space-2);
+  }
+  .shop .shop-hero-cta {
+    min-height: 44px;
+    padding: 8px 18px;
   }
   .shop-hero-copy > .shop-hero-logo + * {
     margin-bottom: 2px;
@@ -2747,13 +3282,13 @@ html:has(.shop) {
     font-size: 14px;
   }
   .record-compact-price {
-    font-size: 16px;
+    font-size: 21px;
   }
   .record-compact-grade {
-    font-size: 12.5px;
+    font-size: 13px;
   }
   .shop-hero-kicker {
-    font-size: 12.5px;
+    font-size: 13px;
     letter-spacing: 0.06em;
   }
   .shop-hero-meta {
@@ -2775,11 +3310,17 @@ html:has(.shop) {
   .shop-footer {
     padding-inline: var(--space-4);
   }
+  /* The art sits at the top of the footer and fades out down it, so the
+     long phone footer never shows where the picture ends. */
   .shop-footer::before {
     background-size: 700px auto;
-    -webkit-mask-image: none;
-    mask-image: none;
+    background-position: 50% 0;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 220px, transparent 440px);
+    mask-image: linear-gradient(to bottom, #000 0, #000 220px, transparent 440px);
     opacity: 0.18;
+  }
+  .shop-footer-grades-list {
+    column-count: 1;
   }
   .shop .shop-hero h1 {
     font-size: clamp(22px, 6.4vw, 26px);
@@ -2817,8 +3358,12 @@ html:has(.shop) {
      the button fixed and the collections swiped along beside it. */
   .shop-quick-row {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .shop-more-bar {
+    display: none;
   }
   .shop .shop-crate-entry {
     display: inline-flex;
@@ -2957,7 +3502,7 @@ html:has(.shop) {
   .shop-bundle-shipnote {
     flex-basis: 100%;
     margin: calc(var(--space-2) * -1) 0 0;
-    font-size: 12.5px;
+    font-size: 13.5px;
   }
   .shop-bundle-bar .btn-primary {
     flex: 1 1 auto;
@@ -3015,13 +3560,25 @@ html:has(.shop) {
     animation: none;
   }
   .shop-hero-logo-zoom img,
+  .shop-nav-logo,
   .shop .shop-logo-viewer-img,
-  .shop-hero-logo-badge {
+  .shop-hero-logo-badge,
+  .shop-more-caret {
     transition: none;
   }
   /* The disc still lifts out; it just doesn't turn. */
   .shop .disc-peek-face {
     animation: none;
+  }
+  /* Hovers still answer, all at once. */
+  .shop .btn-primary,
+  .shop .btn-secondary,
+  .shop button.tag,
+  .shop .seg-opt,
+  .shop .shop-letter,
+  .shop .cr-celestial__toggle,
+  .shop-nav-links a::after {
+    transition: none;
   }
 }
 
@@ -3236,6 +3793,20 @@ html:has(.shop) {
 .shop-reviews-all.is-masonry .shop-quote {
   margin-bottom: var(--space-4);
 }
+/* From 1320px the sheet stops growing, so the server works out each card's
+   rows (lib/review-rows.ts, passed as --est-rows) and the masonry is in
+   place on first paint. The measure then only confirms it, so nothing on
+   the page moves while it loads. */
+@media (min-width: 1320px) {
+  .shop-reviews-list.shop-reviews-all {
+    grid-auto-rows: 4px;
+    row-gap: 0;
+  }
+  .shop-reviews-all .shop-quote {
+    grid-row-end: span var(--est-rows, 1);
+    margin-bottom: var(--space-4);
+  }
+}
 .shop-reviews-end {
   display: flex;
   justify-content: center;
@@ -3251,6 +3822,70 @@ html:has(.shop) {
   margin: var(--space-4) 0 0;
   font-size: 14px;
   color: var(--color-neutral-700);
+}
+/* The heading, the terms and the button share one centred reading column
+   instead of hugging the left of a wide sheet. */
+.shop-policy-col {
+  max-width: calc(680px + 2 * var(--space-8));
+}
+@media (max-width: 640px) {
+  .shop-policy-col {
+    max-width: none;
+  }
+}
+.shop-policy-end {
+  margin: var(--space-6) 0 0;
+}
+
+/* — the 404: on the sheet itself, under the emblem — */
+.shop-lost {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: var(--space-4);
+}
+.shop img.shop-lost-emblem {
+  width: 88px;
+  height: 88px;
+  margin-bottom: var(--space-4);
+}
+/* One emblem per screen on a phone: the nav already carries it. */
+@media (max-width: 640px) {
+  .shop img.shop-lost-emblem {
+    display: none;
+  }
+}
+.shop .shop-lost h1 {
+  font-size: clamp(30px, 6vw, 42px);
+  line-height: 1.1;
+  margin: 0 0 var(--space-3);
+  color: var(--color-ink);
+}
+.shop .shop-lost-lede {
+  font-size: 17px;
+  color: var(--color-neutral-800);
+  margin: 0 0 var(--space-6);
+}
+.shop-lost-newest {
+  width: min(100%, 640px);
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-divider);
+  text-align: left;
+}
+.shop .shop-lost-newest h2 {
+  font-size: 24px;
+  text-align: center;
+  margin-bottom: var(--space-4);
+}
+.rp-related-grid.shop-lost-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.shop-lost-artist {
+  font-size: 13px;
+  color: var(--color-neutral-700);
+  line-height: 1.3;
 }
 .shop-reviews-list li:target {
   outline: 2px solid var(--color-accent);
@@ -3504,7 +4139,7 @@ html:has(.shop) {
   animation: curiofade 0.35s ease both;
 }
 .shop .crate-sticker b {
-  font-family: var(--font-heading);
+  font-family: var(--font-figures);
   font-size: 22px;
   font-weight: 400;
 }
@@ -3655,7 +4290,7 @@ html:has(.shop) {
   margin: 0;
   padding: 0 14px;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--color-neutral-700);
 }
@@ -3669,5 +4304,110 @@ html:has(.shop) {
   .shop .crate-sleeves[data-fell],
   .shop .crate-sticker {
     animation: none;
+  }
+}
+
+/* ── Phones: reading text a size up ───────────────────────────────────
+   Held at arm's length, the passages a buyer actually reads (terms, grades,
+   pressing details, tracklists, reviews, the request form) were 14–15px.
+   Here they come up to 15–16px. Buttons, chips, tabs and the nav keep
+   their sizes, so nothing in a row wraps. Last in the file so it outranks
+   the base rules it restates. */
+@media (max-width: 640px) {
+  .shop {
+    font-size: 16px;
+  }
+  .shop-terms-list,
+  .shop-quote blockquote,
+  .shop-footer-about p,
+  .shop-dialog-body,
+  .rp-note,
+  .rp-top-shelf,
+  .record-title {
+    font-size: 16px;
+  }
+  .shop-notice,
+  .shop-footer-grades,
+  .rp-grades > div,
+  .rp-specs > div,
+  .rp-side li,
+  .rp-terms {
+    font-size: 15.5px;
+  }
+  .shop-drop-chip,
+  .shop-policy-note,
+  .rp-sub,
+  .rp-buy-note,
+  .rp-related-title {
+    font-size: 15px;
+  }
+  .record-notes,
+  .shop-dialog-hint,
+  .shop-dialog-field,
+  .shop-dialog-next {
+    font-size: 14.5px;
+  }
+  .record-meta {
+    font-size: 14px;
+  }
+}
+
+/* — page transitions — */
+/* Moving between shop pages (page-transitions.tsx). The new page's layers
+   (sky, garden wall) fade in over the old ones, which hold until the new
+   ones are mostly in and then go. Fading the new over a still-solid old
+   page, rather than both at once, keeps the art from dimming midway where
+   the two pages match. */
+::view-transition {
+  /* Clicks during the fade reach the new page instead of the overlay. */
+  pointer-events: none;
+}
+::view-transition-new(.shop-page-in) {
+  animation: shop-page-in 200ms ease-out both;
+}
+::view-transition-old(.shop-page-out) {
+  animation: shop-page-out 200ms linear both;
+}
+@keyframes shop-page-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes shop-page-out {
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+/* A cover lifting from its catalog card into place on its page: it moves
+   and grows over the cross-fade, and the two images cross over. */
+::view-transition-group(.shop-cover) {
+  /* Above the new page's layers, which are drawn after it. */
+  z-index: 1;
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+::view-transition-image-pair(.shop-cover) {
+  filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.35));
+}
+::view-transition-old(.shop-cover),
+::view-transition-new(.shop-cover) {
+  animation-duration: 320ms;
+  /* The card cover and the page's image can differ in shape (posters are
+     3:4); both fill the moving box instead of stretching. */
+  height: 100%;
+  object-fit: cover;
+}
+/* Reduced motion: no transition at all, the plain cut from before. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  ::view-transition-old(*) {
+    display: none;
   }
 }

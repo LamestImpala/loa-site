@@ -19,23 +19,29 @@ import {
 import {
   KIND_PLURALS,
   KIND_PREFIX,
+  itemName,
   itemPath,
   itemSpecShort,
   itemSubtitle,
   kindOf,
   posterYear,
 } from "@/lib/items";
+import { discCount } from "@/lib/disc-count";
 import { discColourLines, discFill, type DiscColor } from "@/lib/disc-style";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
 import {
-  PAGE_COLUMNS,
+  POOL_COLUMNS,
+  discCountsFor,
   getDiscColors,
+  getListedItem,
   getListedItems,
   getRedditPostUrl,
   getShopStats,
   getTopShelfIds,
 } from "../data";
 import { CelestialBand, GardenWall } from "../shop-hero";
+import { withFigures } from "../figures";
+import { StackedName } from "../stacked-name";
 import { DiscogsLink, RecordBuyBox, RecordGallery } from "./item-client";
 
 /*
@@ -51,11 +57,27 @@ const SITE = "https://curiouserrecords.com";
 // Where each kind's list lives and what to call it in links.
 const LIST_PATH: Record<ItemKind, string> = { record: "/", poster: "/posters", gear: "/equipment" };
 
+// The item itself in full, and the rest of the shelf in the lighter
+// POOL_COLUMNS shape, fetched side by side.
 export async function loadItem(slug: string) {
   const id = idFromSlug(slug);
   if (id == null) return { item: null, items: [] as DbRecord[] };
-  const { items } = await getListedItems(PAGE_COLUMNS);
-  return { item: items.find((r) => r.id === id) ?? null, items };
+  const [item, { items }] = await Promise.all([getListedItem(id), getListedItems(POOL_COLUMNS)]);
+  return { item, items };
+}
+
+// What the bundle (BundleBar, BuyDialog and the request message) reads of
+// each item. The candidates are every unsold item in the shop and go to
+// the browser in the page, so nothing else rides along.
+const BUNDLE_FIELDS = [
+  "id", "kind", "artist", "title", "pressing", "media", "sleeve",
+  "condition", "details", "price", "sold", "hold_until",
+] as const satisfies readonly (keyof DbRecord)[];
+
+function forBundle(r: DbRecord): DbRecord {
+  const out: Partial<DbRecord> = {};
+  for (const k of BUNDLE_FIELDS) (out as Record<string, unknown>)[k] = r[k];
+  return out as DbRecord;
 }
 
 function coverOf(r: DbRecord) {
@@ -73,46 +95,89 @@ function showDate(r: DbRecord) {
   });
 }
 
+// Cut text to at most `max` characters on a word boundary, with an ellipsis.
+function clipWords(text: string, max: number) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:·]+$/, "")}…`;
+}
+
+// Search results show about 155 characters of a description, so it is built
+// to fit: the item's facts first, then the seller's note cut short (or left
+// out), then the price and the shop.
+const DESCRIPTION_MAX = 155;
+
+function fitDescription(head: string, note: string, tail: string) {
+  const room = DESCRIPTION_MAX - head.length - tail.length;
+  if (note && note.length + 1 <= room) return `${head} ${note}${tail}`;
+  if (note && room >= 30) return `${head} ${clipWords(note, room - 1)}${tail}`;
+  if (head.length + tail.length <= DESCRIPTION_MAX) return `${head}${tail}`;
+  return `${clipWords(head, DESCRIPTION_MAX - tail.length)}${tail}`;
+}
+
 function describe(r: DbRecord) {
-  const note = r.notes ? ` ${r.notes.replace(/\s+/g, " ").trim()}` : "";
+  const note = r.notes ? r.notes.replace(/\s+/g, " ").trim() : "";
   const price = r.sold ? " Sold" : ` $${r.price}`;
   const tail = `${price} from a one-person shop in Phoenix, AZ.`;
   switch (kindOf(r)) {
-    case "record":
-      return `${cleanDiscogsName(r.pressing)}. Media ${r.media}, sleeve ${r.sleeve}.${note}${tail}`.slice(0, 300);
+    case "record": {
+      // A long pressing line (Discogs' list of formats) is cut before the
+      // grades are.
+      const grades = `Media ${r.media}, sleeve ${r.sleeve}.`;
+      const pressing = cleanDiscogsName(r.pressing);
+      const room = DESCRIPTION_MAX - grades.length - tail.length - 2;
+      const lead = pressing.length + 1 <= room ? `${pressing}.` : clipWords(pressing, room);
+      return fitDescription(`${lead} ${grades}`, note, tail);
+    }
     case "poster": {
       const d = r.details ?? {};
       const bits = [itemSubtitle(r), d.designer ? `by ${d.designer}` : "", d.edition, d.dimensions]
         .filter(Boolean)
         .join(" · ");
-      return `Concert poster${bits ? `: ${bits}` : ""}. Condition: ${r.condition ?? "see photos"}.${note}${tail}`.slice(0, 300);
+      return fitDescription(`Concert poster${bits ? `: ${bits}` : ""}. Condition: ${r.condition ?? "see photos"}.`, note, tail);
     }
     case "gear": {
       const d = r.details ?? {};
-      return `${[d.category, d.working_note].filter(Boolean).join(". ")}. Condition: ${r.condition ?? "see notes"}.${note}${tail}`.slice(0, 300);
+      return fitDescription(`${[d.category, d.working_note].filter(Boolean).join(". ")}. Condition: ${r.condition ?? "see notes"}.`, note, tail);
     }
   }
 }
 
 function displayName(r: DbRecord) {
-  return `${cleanDiscogsName(r.artist)} — ${r.title}`;
+  return itemName(cleanDiscogsName(r.artist), r.title);
 }
+
+// Tab and search-result titles stay within about 65 characters. The shop's
+// name always fits: a long name drops its grade (or "concert poster") first,
+// then the title is cut short on a word.
+const TITLE_MAX = 65;
+const TITLE_SUFFIX = " | Curiouser Records";
 
 function pageTitle(r: DbRecord) {
   const name = displayName(r);
-  switch (kindOf(r)) {
-    case "record":
-      return `${name} (${r.media}/${r.sleeve}) — Curiouser Records`;
-    case "poster":
-      return `${name} concert poster — Curiouser Records`;
-    case "gear":
-      return `${name}${r.condition ? ` (${r.condition})` : ""} — Curiouser Records`;
-  }
+  const kind = kindOf(r);
+  const extra =
+    kind === "record"
+      ? ` (${r.media}/${r.sleeve})`
+      : kind === "poster"
+        ? " concert poster"
+        : r.condition
+          ? ` (${r.condition})`
+          : "";
+  const room = TITLE_MAX - TITLE_SUFFIX.length;
+  if (name.length + extra.length <= room) return `${name}${extra}${TITLE_SUFFIX}`;
+  if (name.length <= room) return `${name}${TITLE_SUFFIX}`;
+  const artist = cleanDiscogsName(r.artist);
+  const titleRoom = room - artist.length - 3;
+  const short =
+    titleRoom >= 12 ? itemName(artist, clipWords(r.title, titleRoom)) : clipWords(name, room);
+  return `${short}${TITLE_SUFFIX}`;
 }
 
 export async function itemMetadata(kind: ItemKind, slug: string): Promise<Metadata> {
   const { item: r } = await loadItem(slug);
-  if (!r) return { title: `${kind === "gear" ? "Item" : kind === "poster" ? "Poster" : "Record"} not found — Curiouser Records` };
+  if (!r) return { title: `${kind === "gear" ? "Item" : kind === "poster" ? "Poster" : "Record"} not found | Curiouser Records` };
   const name = displayName(r);
   const cover = coverOf(r);
   const path = itemPath(r);
@@ -273,12 +338,22 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
   const actualKind = kindOf(r);
 
   const records = items.filter((x) => kindOf(x) === "record");
-  const bundleCandidates = items.filter((x) => !x.sold);
+  const bundleCandidates = items.filter((x) => !x.sold).map(forBundle);
   const listPath = LIST_PATH[actualKind];
   const trackRecord = trackRecordLine(stats);
 
   // Record-only bits.
   const spec = splitPressing(r.pressing);
+  // "2×LP" ahead of Discogs' words for the pressing ("Reissue, Repress").
+  const discs = discCount(r.disc_formats, r.tracklist)?.label ?? null;
+  // Some pressings already spell the size out ('12", EP'); the count says it.
+  const otherFormats = discs
+    ? (spec.formats ?? "")
+        .split(", ")
+        .filter((w) => !/^(LP|Album|EP|Single|\d+×?LP|\d+"|\d+″)$/i.test(w.trim()))
+        .join(", ")
+    : spec.formats;
+  const formatLine = [discs, otherFormats].filter(Boolean).join(" · ") || null;
   const discColours = discColourLines(r.disc_formats, (await getDiscColors())[r.id]);
   const topShelf = !r.sold && (await getTopShelfIds()).includes(r.id);
   const media = gradeInfo(r.media);
@@ -303,6 +378,11 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
             },
           ];
         })();
+  // "2×LP" on the related covers, the same tag the catalog's carry.
+  const relatedDiscs =
+    actualKind === "record"
+      ? await discCountsFor([...new Set(related.flatMap((g) => g.records.map((x) => x.id)))])
+      : {};
   const d = r.details ?? {};
   const year = posterYear(r);
   const shipping =
@@ -352,7 +432,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                     {cleanDiscogsName(r.artist)}
                   </Link>
                 </p>
-                <h1 className="rp-title">{r.title}</h1>
+                <h1 className="rp-title">{withFigures(r.title)}</h1>
                 <p className="rp-sub">
                   {actualKind === "record"
                     ? [spec.year, spec.label, r.collection].filter(Boolean).join(" · ")
@@ -377,14 +457,14 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                       <dt>Media</dt>
                       <dd>
                         <strong>{r.media}</strong>
-                        {media ? ` — ${media.name}. ${media.meaning}` : null}
+                        {media ? `: ${media.name}. ${media.meaning}` : null}
                       </dd>
                     </div>
                     <div>
                       <dt>Sleeve</dt>
                       <dd>
                         <strong>{r.sleeve}</strong>
-                        {sleeve ? ` — ${sleeve.name}.` : null}
+                        {sleeve ? `: ${sleeve.name}.` : null}
                       </dd>
                     </div>
                   </dl>
@@ -394,8 +474,8 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                       <dt>Overall</dt>
                       <dd>
                         <strong>{r.condition ?? "See photos"}</strong>
-                        {actualKind === "poster" && d.condition_note ? ` — ${d.condition_note}` : null}
-                        {actualKind === "gear" && d.working_note ? ` — ${d.working_note}` : null}
+                        {actualKind === "poster" && d.condition_note ? `: ${d.condition_note}` : null}
+                        {actualKind === "gear" && d.working_note ? `: ${d.working_note}` : null}
                       </dd>
                     </div>
                   </dl>
@@ -403,7 +483,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                 {r.notes ? (
                   <blockquote className="rp-note">
                     <p>{r.notes}</p>
-                    <footer>— my notes on this {actualKind === "record" ? "copy" : "one"}</footer>
+                    <footer>My notes on this {actualKind === "record" ? "copy" : "one"}</footer>
                   </blockquote>
                 ) : null}
                 {actualKind === "record" ? (
@@ -437,7 +517,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                   <dl className="rp-specs">
                     <Row label="Released" value={spec.year} />
                     <Row label="Label · Cat #" value={spec.label} />
-                    <Row label="Format" value={spec.formats} />
+                    <Row label="Format" value={formatLine} />
                     {discColours.length ? (
                       <div>
                         <dt>Vinyl color</dt>
@@ -525,7 +605,7 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                   <li>{shipping}</li>
                   <li>{SELLER_INFO.payment}</li>
                   <li>
-                    {SELLER_INFO.guarantee} <Link href="/returns">Return policy</Link>
+                    {SELLER_INFO.guaranteeShort}. <Link href="/returns">Return policy</Link>
                   </li>
                   {trackRecord ? <li>{trackRecord}, all from my own shelves.</li> : null}
                 </ul>
@@ -551,6 +631,9 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
               <ul className="rp-related-grid">
                 {g.records.map((x) => {
                   const cover = coverOf(x);
+                  // The pressing year tells two copies of one album apart.
+                  const year = kindOf(x) === "record" ? splitPressing(x.pressing).year : null;
+                  const count = x.sold ? undefined : relatedDiscs[x.id];
                   return (
                     <li key={x.id}>
                       <Link href={itemPath(x)} className="rp-related-card">
@@ -564,11 +647,22 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
                               sizes="(min-width: 900px) 180px, 45vw"
                             />
                           ) : null}
+                          {count ? (
+                            <span className="tag record-disc-count" aria-hidden="true">
+                              {count}
+                            </span>
+                          ) : null}
                         </span>
-                        <span className="rp-related-title">{displayName(x)}</span>
+                        <span className="rp-related-title">
+                          <StackedName artist={cleanDiscogsName(x.artist)} title={x.title} />
+                        </span>
                         <span className="rp-related-meta">
                           <span>${x.price}</span>
-                          <span>{itemSpecShort(x)}</span>
+                          <span>
+                            {year ? `${year} · ` : ""}
+                            {itemSpecShort(x)}
+                            {count ? <span className="visually-hidden">, {count}</span> : null}
+                          </span>
                         </span>
                       </Link>
                     </li>

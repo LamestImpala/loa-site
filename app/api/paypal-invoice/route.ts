@@ -6,11 +6,12 @@ import {
   type OrderRequest,
 } from "@/lib/supabase";
 import { bundleBreakdown } from "@/lib/records";
-import { KIND_LABELS, itemSpecLine, kindOf, shippingSentence } from "@/lib/items";
+import { KIND_LABELS, itemName, itemSpecLine, kindOf, shippingSentence } from "@/lib/items";
 import { liveInvoiceOn } from "@/lib/admin/orders";
 import { INVOICE_HOLD_UNTIL } from "@/lib/admin/records";
 import { mirrorInvoice } from "@/lib/admin/invoices-db";
 import { settlePaidInvoice } from "@/lib/admin/sales-db";
+import { thankBuyer } from "@/lib/admin/paid-email";
 import { placeOrder, type PlacedOrder } from "@/lib/admin/orders-db";
 import {
   cancelInvoice,
@@ -176,7 +177,7 @@ export async function POST(req: NextRequest) {
   if (live) {
     return NextResponse.json(
       {
-        error: `These records are already on invoice ${live} — cancel it under Awaiting payment on the Sell page first, then invoice again.`,
+        error: `These records are already on invoice ${live}. Cancel it from its card on the Sell page first, then invoice again.`,
         invoiceId: live,
       },
       { status: 409 }
@@ -217,7 +218,7 @@ export async function POST(req: NextRequest) {
   try {
     const result = await createAndSendInvoice({
       items: lines.map(({ r, listed, sale }) => ({
-        name: `${r.artist} — ${r.title}`.slice(0, 200),
+        name: itemName(r.artist, r.title).slice(0, 200),
         description: itemSpecLine(r) || KIND_LABELS[kindOf(r)],
         value: (sale < listed ? listed : sale).toFixed(2),
         discount: sale < listed ? (listed - sale).toFixed(2) : undefined,
@@ -226,7 +227,7 @@ export async function POST(req: NextRequest) {
       discountValue: breakdown.credit > 0 ? breakdown.credit.toFixed(2) : undefined,
       terms: invoiceTerms(recs),
       note:
-        `Order for ${buyerName} — thanks! ${shippingSentence(recs)}` +
+        `Order for ${buyerName}. Thanks! ${shippingSentence(recs)}` +
         shippingNote +
         (breakdown.credit > 0
           ? ` A $${breakdown.credit.toFixed(2)} credit is applied as the discount${creditNote ? ` (${creditNote})` : ""}.`
@@ -283,8 +284,8 @@ export async function POST(req: NextRequest) {
     if (stampError) {
       console.error("paypal-invoice: failed to stamp invoice id:", stampError.message);
     }
-    // The pending-order row: this is what the admin's Awaiting payment
-    // panel lists, payment link included.
+    // The pending-order row: this is what the Sell page's card
+    // shows, payment link included.
     const row = {
       paypal_invoice_id: result.invoiceId,
       buyer_username: buyer,
@@ -309,10 +310,10 @@ export async function POST(req: NextRequest) {
           ? "Couldn't save the invoice id on the records — link it by hand on the order's card (Ship → Orders)."
           : null,
         orderError
-          ? `Couldn't save the order (${orderError}) — the invoice is out, but it won't be listed under Awaiting payment.`
+          ? `Couldn't save the order (${orderError}). The invoice is out, but it won't show on the Sell page.`
           : null,
         rowError
-          ? "Couldn't save the pending order — copy the payment link now; it won't be listed under Awaiting payment."
+          ? "Couldn't save the pending order. Copy the payment link now; it won't show on the Sell page."
           : null,
       ]
         .filter(Boolean)
@@ -361,6 +362,12 @@ export async function GET(req: NextRequest) {
     // Paid: the sale lands here on the server — the same write the webhook
     // makes, so it doesn't depend on this browser tab staying open.
     const settled = paid ? await settlePaidInvoice(supabase, id) : { kind: "none" as const };
+    // The check that lands the sale also tells an email buyer their
+    // payment arrived, as the webhook would have. Awaited, so the page's
+    // reload already has the note and doesn't offer to send it again.
+    if (settled.kind === "closed" || (settled.kind === "sold" && !settled.failure)) {
+      await thankBuyer(supabase, settled.orderId);
+    }
     return NextResponse.json({
       status: payment.status,
       paid,

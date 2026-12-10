@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { dayLabel, localDayKey, recentDays } from "@/lib/admin/interest";
 import { salesStats } from "@/lib/admin/stats";
+import { DONT_COUNT_URL } from "@/lib/no-track";
 import { useAdmin, useSlice } from "../_shell/admin-provider";
 
 // The numbers: what the shelf is worth, what has sold and netted, and how
@@ -165,8 +166,16 @@ export function Numbers() {
             {visitsSince && visitsSince > dailyStrip[0].key
               ? `Page visits are logged from ${dayLabel(visitsSince)}; earlier days only show people who clicked. `
               : ""}
-            Counted per browser; your own browsing is skipped on any browser
-            you&rsquo;ve opened the admin in. Hover a day for where people came
+            Counted per browser. To leave your own visits out, open{" "}
+            <a
+              href={DONT_COUNT_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 transition hover:text-white"
+            >
+              Don&rsquo;t count this browser
+            </a>{" "}
+            once in each browser you use. Hover a day for where people came
             from.
           </p>
         </div>

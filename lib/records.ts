@@ -137,10 +137,10 @@ export const SELLER_INFO: SellerInfo = {
   contactEmail: CONTACT_EMAIL, // the shop's mailbox; replies land in /admin
   location: "Phoenix, AZ",
   contact: "Request to buy by email or Reddit DM. First come, first served.",
-  payment: "PayPal G&S (invoice sent after claim). I cover the G&S fee.",
-  shipping: "$6 USPS Media Mail for 1–2 records (USA); free shipping on 3 or more. Records ship outside the jacket in a proper LP mailer.",
+  payment: "PayPal Goods & Services (invoice sent after claim). I cover the fee.",
+  shipping: "$6 USPS Media Mail for 1 or 2 records (USA); free shipping on 3 or more. Records ship outside the jacket in a proper LP mailer.",
   posterShipping: "$12 flat (USA) for any number of posters, rolled together in a sturdy tube.",
-  gearShipping: "Shipping is quoted per order — I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",
+  gearShipping: "Shipping is quoted per order. I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",
   guarantee: `Not as described? Email ${CONTACT_EMAIL} within ${RETURN_WINDOW_DAYS} days of delivery. I'll send a prepaid return label and refund you in full within ${REFUND_BUSINESS_DAYS} business days of it arriving back.`,
   guaranteeShort: `Not as described? Free ${RETURN_WINDOW_DAYS}-day returns`,
 };

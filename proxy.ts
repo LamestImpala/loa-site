@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { LOA_HOST, OLD_SHOP_HOST, SHOP_HOST, matchesHost } from "@/lib/hosts";
+import {
+  LOA_HOST,
+  OLD_SHOP_HOST,
+  SHOP_HOST,
+  SHOP_REQUEST_HEADER,
+  matchesHost,
+} from "@/lib/hosts";
 import {
   contentSecurityPolicy,
   cspHeaders,
@@ -92,6 +98,15 @@ export function proxy(request: NextRequest) {
     const response = NextResponse.next({ request: { headers: requestHeaders } });
     for (const h of cspHeaders({ nonce, dev })) response.headers.set(h.key, h.value);
     return response;
+  }
+
+  // Elsewhere (Vercel previews, localhost) the shop is served at /records.
+  // Tag those requests so an unknown /records address gets the shop's 404
+  // (app/global-not-found.tsx), not LOA's.
+  if (pathname === "/records" || pathname.startsWith("/records/")) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set(SHOP_REQUEST_HEADER, "1");
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
   return NextResponse.next();

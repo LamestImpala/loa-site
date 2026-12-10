@@ -160,6 +160,22 @@ without writing or emailing.
 Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with
 tests: `lib/delivery.ts`, `lib/review.ts` (`reviewDueAt`).
 
+## Shop visits and Reddit posts
+
+`/api/track` saves each shop page load (`shop_visits`) and click
+(`record_events`). Every Reddit post copied on `/admin/reddit` gets a tag
+(`reddit_posts.tag`), its shop links carry it as `utm_campaign`, and the
+visit that lands through one stores it (`shop_visits.campaign`). "What each
+post brought" on that page counts visitors, records opened, bundle adds and
+buy requests per post (`lib/admin/reddit-report.ts`); posts from before tags
+are matched by date.
+
+To keep your own visits out, open
+https://curiouserrecords.com/api/count-me?set=off once in each browser you
+use. It sets a cookie on the shop's domain that the tracker and Vercel
+Analytics both respect (`lib/no-track.ts`). Opening the admin isn't enough:
+it lives on another domain.
+
 ## Pick'em
 
 `/pickem` is a free football pick'em, NFL and college, one league at a time

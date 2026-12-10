@@ -1,7 +1,7 @@
 // node --test lib/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseTrackBody } from "./track.ts";
+import { landingCampaign, landingReferrer, parseTrackBody } from "./track.ts";
 
 const SID = "3f2b8c1e-5d47-4a9b-8e21-0c6d9f7a1b23";
 
@@ -48,6 +48,7 @@ test("visit: catalog and record pages parse, the referrer is lowercased", () => 
     path: "/records",
     recordId: null,
     referrerHost: null,
+    campaign: null,
   });
   assert.deepEqual(
     parseTrackBody({
@@ -63,6 +64,7 @@ test("visit: catalog and record pages parse, the referrer is lowercased", () => 
       path: "/records/r/118-eric-clapton-life-in-12-bars",
       recordId: 118,
       referrerHost: "old.reddit.com",
+      campaign: null,
     }
   );
   // sendBeacon's JSON drops undefined; an explicit null means the same.
@@ -87,6 +89,7 @@ test("visit: a view choice parses as a visit under /records/view", () => {
         path: `/records/view/${view}`,
         recordId: null,
         referrerHost: null,
+        campaign: null,
       }
     );
   }
@@ -111,6 +114,39 @@ test("visit: anything else is refused", () => {
     { ...ok, referrer_host: "a".repeat(101) },
     { ...ok, referrer_host: 9 },
     { ...ok, referrer_host: "" },
+    { ...ok, campaign: "" },
+    { ...ok, campaign: "a b" },
+    { ...ok, campaign: "a".repeat(41) },
+    { ...ok, campaign: 7 },
   ];
   for (const body of bad) assert.equal(parseTrackBody(body), null, JSON.stringify(body));
+});
+
+test("landing referrer: a Reddit post's tag wins, then the referring site", () => {
+  const own = "curiouserrecords.com";
+  // The Reddit app sends no referrer, so the tag is all there is.
+  assert.equal(landingReferrer("?utm_source=reddit", "", own), "reddit.com");
+  assert.equal(landingReferrer("?coll=Top+Shelf&utm_source=Reddit", "https://old.reddit.com/", own), "reddit.com");
+  // A tag nobody here writes is ignored rather than stored.
+  assert.equal(landingReferrer("?utm_source=spam", "", own), undefined);
+  assert.equal(landingReferrer("?utm_source=spam", "https://www.google.com/", own), "www.google.com");
+  assert.equal(landingReferrer("", "https://m.facebook.com/x", own), "m.facebook.com");
+  assert.equal(landingReferrer("", `https://${own}/r/1`, own), undefined);
+  assert.equal(landingReferrer("", "", own), undefined);
+});
+
+test("landing campaign: a post's tag is read only beside the shop's own source tag", () => {
+  assert.equal(landingCampaign("?utm_source=reddit&utm_campaign=1206-k3f9"), "1206-k3f9");
+  assert.equal(landingCampaign("?utm_source=Reddit&utm_campaign=1206-K3F9"), "1206-k3f9");
+  assert.equal(landingCampaign("?utm_source=reddit"), undefined);
+  assert.equal(landingCampaign("?utm_campaign=1206-k3f9"), undefined);
+  assert.equal(landingCampaign("?utm_source=spam&utm_campaign=1206-k3f9"), undefined);
+  assert.equal(landingCampaign("?utm_source=reddit&utm_campaign=%3Cscript%3E"), undefined);
+  const hit = parseTrackBody({
+    event: "visit",
+    path: "/records",
+    session_id: SID,
+    campaign: "1206-k3f9",
+  });
+  assert.equal(hit?.kind === "visit" && hit.campaign, "1206-k3f9");
 });

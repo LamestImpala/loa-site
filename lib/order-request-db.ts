@@ -22,9 +22,12 @@ export const PER_VISITOR_HOUR = 5;
 export const PER_EMAIL_DAY = 3;
 
 const HOUR_MS = 60 * 60 * 1000;
-const BUSY = "Too many requests right now — please try again in a bit.";
+const BUSY = "Too many requests right now. Please try again in a bit.";
 
-export type SaveResult = { ok: true } | { ok: false; status: number; error: string };
+// `recordIds` is what the trigger kept: listed and unsold.
+export type SaveResult =
+  | { ok: true; id: number; recordIds: number[] }
+  | { ok: false; status: number; error: string };
 
 type DbError = { message?: string; code?: string };
 
@@ -83,12 +86,15 @@ export async function saveOrderRequest(
           channel: "reddit",
           buyer_username: body.buyerUsername,
         };
-  // No .select(): nothing here needs the row back.
-  let { error } = await db.from(table).insert({ ...row, ip_hash: opts.visitor });
-  if (error && missingColumn(error)) ({ error } = await db.from(table).insert(row));
-  if (!error) return { ok: true };
+  const insert = (values: Record<string, unknown>) =>
+    db.from(table).insert(values).select("id, record_ids").single();
+  let { data, error } = await insert({ ...row, ip_hash: opts.visitor });
+  if (error && missingColumn(error)) ({ data, error } = await insert(row));
+  if (!error && data) {
+    return { ok: true, id: Number(data.id), recordIds: (data.record_ids as number[]).map(Number) };
+  }
 
-  const msg = error.message || "";
+  const msg = error?.message || "";
   if (/rate limited/i.test(msg)) return { ok: false, status: 429, error: BUSY };
   if (/no valid records/i.test(msg)) {
     return { ok: false, status: 409, error: "Those records are no longer available." };

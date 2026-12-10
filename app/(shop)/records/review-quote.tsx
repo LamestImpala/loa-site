@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import ReviewBody from "./review-body";
 import { reviewAnchor, reviewMonth, SOURCE_LABELS, stars, type ReviewQuote } from "@/lib/review";
 
@@ -9,13 +10,21 @@ export default function ReviewQuoteItem({
   quote: q,
   anchored = false,
   clamp = false,
+  rows,
 }: {
   quote: ReviewQuote;
   anchored?: boolean;
   clamp?: boolean;
+  // /reviews: the masonry rows this card is expected to take
+  // (lib/review-rows.ts), so it is placed before the page measures it.
+  rows?: number;
 }) {
   return (
-    <li className="shop-quote" id={anchored ? reviewAnchor(q.id) : undefined}>
+    <li
+      className="shop-quote"
+      id={anchored ? reviewAnchor(q.id) : undefined}
+      style={rows ? ({ "--est-rows": rows } as CSSProperties) : undefined}
+    >
       {q.rating != null ? (
         <span className="shop-quote-stars" aria-label={`${q.rating} out of 5 stars`}>
           {stars(q.rating)}

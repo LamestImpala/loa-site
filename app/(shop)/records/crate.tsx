@@ -14,10 +14,12 @@ import {
   pressingDecade,
   recordPath,
 } from "@/lib/record-info";
+import { itemName } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import type { DiscStyle } from "@/lib/disc-style";
-import { BundleToggle, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
+import { BundleToggle, HeldRequest, initials, prefersReducedMotion, tintFor, track } from "./shop-ui";
 import Crate3D from "./crate-3d";
+import { StackedName } from "./stacked-name";
 import type { CrateItem } from "./crate-scene";
 
 // How many sleeves stand behind the front one, and how many flipped ones
@@ -92,6 +94,7 @@ export function rabbitHole(
 export default function Crate({
   records,
   discStyles,
+  discCounts,
   showTabs,
   paused,
   inBundle,
@@ -102,6 +105,8 @@ export default function Crate({
   records: DbRecord[];
   // Disc colour by record id, where Discogs describes one (lib/disc-style.ts).
   discStyles?: Record<number, DiscStyle>;
+  // How many discs by record id ("2×LP"; lib/disc-count.ts).
+  discCounts?: Record<number, string>;
   // Letter divider tabs only make sense when the crate is filed A–Z.
   showTabs: boolean;
   // A dialog is open: arrow keys belong to it.
@@ -206,7 +211,7 @@ export default function Crate({
   return (
     <section
       className={`crate ${use3d ? "crate-in-3d" : ""}`}
-      aria-label="Crate — flip through the records"
+      aria-label="Crate: flip through the records"
     >
       <div className="crate-bin" ref={stageRef}>
         {use3d ? (
@@ -332,7 +337,7 @@ export default function Crate({
             value={index}
             onChange={(e) => go(Number(e.target.value))}
             aria-label="Position in the crate"
-            aria-valuetext={`${index + 1} of ${records.length}: ${current.artist} — ${current.title}`}
+            aria-valuetext={`${index + 1} of ${records.length}: ${itemName(current.artist, current.title)}`}
             disabled={last === 0}
           />
           <button
@@ -374,7 +379,7 @@ export default function Crate({
         </div>
         <h3 className="crate-title">
           <Link href={recordPath(current)}>
-            {current.artist} — {current.title}
+            <StackedName artist={current.artist} title={current.title} figures />
           </Link>
         </h3>
         <div className="record-meta">
@@ -385,6 +390,9 @@ export default function Crate({
         <div className="record-tags">
           <span className="tag tag-outline">Media: {current.media}</span>
           <span className="tag tag-outline">Sleeve: {current.sleeve}</span>
+          {discCounts?.[current.id] ? (
+            <span className="tag tag-outline">{discCounts[current.id]}</span>
+          ) : null}
           {disc ? <span className="tag tag-outline">Disc: {disc.label}</span> : null}
           {current.photo_urls?.length ? (
             <span className="tag tag-neutral">Actual copy pictured</span>
@@ -408,7 +416,7 @@ export default function Crate({
             Details
             <span className="visually-hidden">
               {" "}
-              for {current.artist} — {current.title}
+              for {itemName(current.artist, current.title)}
             </span>{" "}
             →
           </Link>
@@ -416,13 +424,10 @@ export default function Crate({
 
         {current.sold ? (
           <button className="btn btn-secondary btn-block" disabled>
-            Sold — gone down the rabbit hole
+            Sold: gone down the rabbit hole
           </button>
         ) : held ? (
-          <p className="record-hold-note">
-            On hold — the White Rabbit&rsquo;s watch is ticking. Check back in case
-            it falls through.
-          </p>
+          <HeldRequest onRequest={() => onBuy(current)} />
         ) : SELLER_INFO.redditUsername ? (
           <>
             <BundleToggle
@@ -448,7 +453,7 @@ export default function Crate({
       </div>
 
       <span className="visually-hidden" aria-live="polite">
-        {current.artist} — {current.title}
+        {itemName(current.artist, current.title)}
         {current.sold ? ", sold" : `, $${current.price}`}, {index + 1} of{" "}
         {records.length}
       </span>

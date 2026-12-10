@@ -158,8 +158,8 @@ test("buyer confirmation: a name is repeated only when it is a few plain words",
 test("buyer confirmation: carries the away notice only when a pause is set", () => {
   const shippingPause = { from: "2026-11-03", until: "2026-11-11", shipsOn: "2026-11-12", note: "" };
   const m = buyerConfirmationEmail({ ...args, shippingPause });
-  assert.match(m.text, /\nHeads up: I'm away Nov 3–11\. Anything requested in that window ships Thursday, Nov 12\.\n/);
-  assert.match(m.html, /<p><strong>Heads up: I'm away Nov 3–11\. Anything requested in that window ships Thursday, Nov 12\.<\/strong><\/p>/);
+  assert.match(m.text, /\nHeads up: I'm away Nov 3 to 11\. Anything requested in that window ships Thursday, Nov 12\.\n/);
+  assert.match(m.html, /<p><strong>Heads up: I'm away Nov 3 to 11\. Anything requested in that window ships Thursday, Nov 12\.<\/strong><\/p>/);
   assert.doesNotMatch(buyerConfirmationEmail(args).text, /I'm away/);
   assert.doesNotMatch(adminNotificationEmail({ ...args, shippingPause }).text, /I'm away/);
 });
@@ -197,4 +197,23 @@ test("paid notice: a Reddit buyer has no reply-to; an order with nothing left sa
   assert.match(m.text, /already sold or moved/);
   assert.match(m.text, /\/admin\/ship/);
   assert.match(m.html, /u\/amy&lt;b&gt; paid/);
+});
+
+test("pending sale: the buyer is told they're waiting, the admin who has what", () => {
+  const [can, neu] = args.items;
+  const all = buyerConfirmationEmail({ ...args, pending: args.items });
+  for (const body of [all.text, all.html]) {
+    assert.match(body, /This is pending sale: another buyer asked first\./);
+    assert.match(body, /I'll email you from this address if that sale falls through/);
+    assert.match(body, /nothing to pay/);
+    assert.doesNotMatch(body, /PayPal/);
+  }
+  const some = buyerConfirmationEmail({ ...args, held: [can], pending: [neu] });
+  assert.match(some.text, /another buyer asked first: [^.]*Neu! 2\./);
+  assert.match(some.text, /PayPal Goods & Services/);
+  assert.doesNotMatch(buyerConfirmationEmail({ ...args, held: args.items }).text, /pending/i);
+
+  const admin = adminNotificationEmail({ ...args, held: [can], pending: [neu] });
+  assert.match(admin.text, /On hold for this buyer for 48 hours: [^.]*Ege Bamyasi\./);
+  assert.match(admin.text, /Another buyer asked first: [^.]*Neu! 2\./);
 });

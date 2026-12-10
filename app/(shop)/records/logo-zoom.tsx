@@ -6,7 +6,8 @@
  * keyboard) and panned (drag, or the arrow keys) to see the fine detail.
  */
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
+import { preload } from "react-dom";
+import Image, { getImageProps } from "next/image";
 import { onBackdropClick } from "./shop-ui";
 
 const ALT = "Curiouser Records emblem: the White Rabbit with a record and a pocket watch";
@@ -35,8 +36,27 @@ function zoomAt(v: View, scale: number, px: number, py: number, size: number): V
   return clamp({ scale: next, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, size);
 }
 
+// Phones hide the emblem (the nav carries it there), so it loads lazily,
+// which a hidden image never does, and is preloaded only where it shows,
+// with the same srcset as the <Image> below. (next/image's own preload had
+// every phone download it first, ahead of the art and covers.)
+const { props: EMBLEM } = getImageProps({
+  src: "/images/brand/logo-360.webp",
+  alt: ALT,
+  width: 360,
+  height: 360,
+  sizes: "180px",
+});
+
 export function HeroLogo() {
   const [open, setOpen] = useState(false);
+  preload(EMBLEM.src, {
+    as: "image",
+    imageSrcSet: EMBLEM.srcSet,
+    imageSizes: EMBLEM.sizes,
+    fetchPriority: "high",
+    media: "(min-width: 641px)",
+  });
   return (
     // One wrapper keeps the hero grid's "emblem + next sibling" layout
     // intact; the modal dialog renders in the top layer regardless.
@@ -53,7 +73,7 @@ export function HeroLogo() {
           alt={ALT}
           width={360}
           height={360}
-          priority
+          loading="lazy"
           sizes="180px"
         />
         <span className="shop-hero-logo-badge" aria-hidden>

@@ -1,7 +1,14 @@
 import { ADMIN_EMAIL } from "./supabase.ts";
 import { bundleBreakdown, REF_CODE_ALPHABET, type BundleItem } from "./records.ts";
 import { ORDERS_ADDRESS } from "./email.ts";
-import { bundleKindSummary, countKinds, itemSpecShort, shippingSentence } from "./items.ts";
+import {
+  bundleKindSummary,
+  countKinds,
+  itemName,
+  itemSpecShort,
+  shippingSentence,
+} from "./items.ts";
+import { HOLD_HOURS } from "./admin/orders.ts";
 import { shippingPauseSentence, type ShippingPause } from "./shipping-pause.ts";
 import { ADMIN_URL } from "./hosts.ts";
 
@@ -101,7 +108,13 @@ export type RequestEmailArgs = {
   items: BundleItem[];
   // The away notice in force when the request came in, if any.
   shippingPause?: ShippingPause | null;
+  // Of the items: the ones this request put on hold, and the ones another
+  // buyer already had, which this buyer is next in line for.
+  held?: BundleItem[];
+  pending?: BundleItem[];
 };
+
+const names = (items: BundleItem[]) => items.map((r) => itemName(r.artist, r.title)).join("; ");
 
 export function escapeHtml(s: string): string {
   return s
@@ -156,20 +169,31 @@ export function adminNotificationEmail(a: RequestEmailArgs) {
   const noun = requestNoun(a.items);
   const subject = `New ${noun ? `${noun} ` : ""}request ${a.refCode} from ${a.buyerName || a.buyerEmail} — $${q.total}`;
   const what = bundleKindSummary(a.items);
+  const held = a.held ?? [];
+  const pending = a.pending ?? [];
+  const status = [
+    held.length > 0 ? `On hold for this buyer for ${HOLD_HOURS} hours: ${names(held)}.` : "",
+    pending.length > 0
+      ? `Another buyer asked first: ${names(pending)}. This buyer was told it's pending sale and that you'll let them know if it falls through.`
+      : "",
+  ].filter(Boolean);
   const text = [
     `${who} wants to buy ${what} (Ref: ${a.refCode}).`,
     "",
     q.text,
     "",
+    ...status,
     a.message ? `Their note:\n${a.message}\n` : "",
-    `Load it into the sale desk: ${ADMIN_REQUESTS_URL}`,
+    `Open it on the Sell page: ${ADMIN_REQUESTS_URL}`,
     `Reply to this email to answer ${a.buyerEmail}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.`,
   ]
     .filter((l) => l !== "")
     .join("\n");
-  const html = `<p><strong>${escapeHtml(who)}</strong> wants to buy ${what} (Ref: <code>${a.refCode}</code>).</p>${q.html}${
+  const html = `<p><strong>${escapeHtml(who)}</strong> wants to buy ${what} (Ref: <code>${a.refCode}</code>).</p>${q.html}${status
+    .map((s) => `<p><strong>${escapeHtml(s)}</strong></p>`)
+    .join("")}${
     a.message ? `<p><em>Their note:</em></p><blockquote>${escapeHtml(a.message).replace(/\n/g, "<br>")}</blockquote>` : ""
-  }<p><a href="${ADMIN_REQUESTS_URL}">Load it into the sale desk</a></p><p style="color:#666">Reply to this email to answer ${escapeHtml(a.buyerEmail)}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.</p>`;
+  }<p><a href="${ADMIN_REQUESTS_URL}">Open it on the Sell page</a></p><p style="color:#666">Reply to this email to answer ${escapeHtml(a.buyerEmail)}, or reply from the admin's Sell page as ${ORDERS_ADDRESS}.</p>`;
   return { to: ADMIN_EMAIL, subject, text, html, replyTo: a.buyerEmail };
 }
 
@@ -248,6 +272,19 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
   const subject = `Got your ${noun ? `${noun} ` : ""}request (Ref ${a.refCode})`;
   const ships = shippingSentence(a.items);
   const away = a.shippingPause ? shippingPauseSentence(a.shippingPause) : "";
+  const pending = a.pending ?? [];
+  const allPending = pending.length > 0 && pending.length === a.items.length;
+  const wait =
+    pending.length === 0
+      ? ""
+      : `${
+          allPending
+            ? "This is pending sale: another buyer asked first."
+            : `Pending sale, because another buyer asked first: ${names(pending)}.`
+        } I've saved your request, and I'll email you from this address if that sale falls through.`;
+  const next = allPending
+    ? "There's nothing to pay or do for now."
+    : `I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods & Services invoice (I cover the fee), sent to this email once we've settled the list. ${ships}`;
   const text = [
     hi,
     "",
@@ -257,15 +294,18 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
     "",
     `Ref: ${a.refCode}`,
     "",
-    `I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods & Services invoice (I cover the fee), sent to this email once we've settled the list. ${ships}`,
+    ...(wait ? [wait, ""] : []),
+    next,
     "",
     ...(away ? [away, ""] : []),
-    "— Curiouser Records",
+    "Curiouser Records",
   ]
     .filter((l) => l !== "")
     .join("\n");
-  const html = `<p>${escapeHtml(hi)}</p><p>Thanks for your request from <a href="${SHOP_URL}">curiouserrecords.com</a>. Here's what you asked about:</p>${q.html}<p>Ref: <code>${a.refCode}</code></p><p>I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods &amp; Services invoice (I cover the fee), sent to this email once we've settled the list. ${escapeHtml(ships)}</p>${
+  const html = `<p>${escapeHtml(hi)}</p><p>Thanks for your request from <a href="${SHOP_URL}">curiouserrecords.com</a>. Here's what you asked about:</p>${q.html}<p>Ref: <code>${a.refCode}</code></p>${
+    wait ? `<p><strong>${escapeHtml(wait)}</strong></p>` : ""
+  }<p>${escapeHtml(next)}</p>${
     away ? `<p><strong>${escapeHtml(away)}</strong></p>` : ""
-  }<p>— Curiouser Records</p>`;
+  }<p>Curiouser Records</p>`;
   return { to: a.buyerEmail, subject, text, html, replyTo: ORDERS_ADDRESS };
 }

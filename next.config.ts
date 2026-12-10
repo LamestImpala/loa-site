@@ -13,6 +13,11 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["shop.localhost"],
   // Don't advertise the framework in an X-Powered-By header.
   poweredByHeader: false,
+  experimental: {
+    // app/global-not-found.tsx: an address that matches no page gets a
+    // server-rendered 404 (the shop's own, on the shop's host).
+    globalNotFound: true,
+  },
   // Security headers (lib/security-headers.ts): the basic set on every
   // response, and the content security policy on everything except /admin
   // and /pickem, where proxy.ts sends one with a per-request nonce instead.
@@ -20,6 +25,12 @@ const nextConfig: NextConfig = {
     return configHeaderRules({ dev });
   },
   images: {
+    // AVIF first: about a third smaller than WebP for the covers and the
+    // hero engraving, which matters on a slow phone. WebP for the rest.
+    formats: ["image/avif", "image/webp"],
+    // The default steps plus 480: catalog covers on a 3x phone draw at
+    // ~460 device px, and the next default step up is 640.
+    imageSizes: [16, 32, 48, 64, 96, 128, 256, 384, 480],
     // The optimizer fetches whatever these patterns allow, so each one names
     // an exact host, no port and no query string. A field left out means
     // "anything" (see remotePatterns in the next/image docs).

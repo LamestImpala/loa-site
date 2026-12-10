@@ -12,6 +12,7 @@ import {
 import { serviceSupabase } from "@/lib/supabase-service";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { adminPaidNotificationEmail } from "@/lib/order-request";
+import { thankBuyer } from "@/lib/admin/paid-email";
 
 // PayPal calls this when one of our invoices changes, so a payment lands
 // as a sale without anyone opening the admin. Registered in the PayPal
@@ -29,8 +30,9 @@ import { adminPaidNotificationEmail } from "@/lib/order-request";
 // page.
 //
 // The delivery that settles a payment also emails the admin — a paid
-// invoice is otherwise silent. The email goes out after the response and
-// never fails the webhook; a retry settles as "none", so it is sent once.
+// invoice is otherwise silent — and sends an email buyer their "got your
+// payment" note. Both go out after the response and never fail the
+// webhook; a retry settles as "none", so each is sent once.
 export async function POST(req: NextRequest) {
   const webhookId = process.env.PAYPAL_WEBHOOK_ID;
   if (!webhookId || !paypalConfigured()) {
@@ -105,7 +107,11 @@ export async function POST(req: NextRequest) {
     if (settled.kind === "sold" || settled.kind === "closed") {
       const soldIds = settled.kind === "sold" ? settled.soldIds : [];
       const total = invoice.total != null ? Number(invoice.total) : null;
-      after(() => notifyPaid(supabase, invoiceId, settled.orderId, soldIds, total));
+      after(async () => {
+        await notifyPaid(supabase, invoiceId, settled.orderId, soldIds, total);
+        // And tell an email buyer their payment arrived (paid-email.ts).
+        await thankBuyer(supabase, settled.orderId);
+      });
     }
     console.log(
       `paypal-webhook: ${type} ${invoiceId} → ${payment.status}, ${settled.kind}${

@@ -29,8 +29,12 @@ import type {
   ShopReview,
   ShopVisitRow,
 } from "@/lib/supabase";
+import { NO_TRACK } from "@/lib/no-track";
+import { REPORT_DAYS } from "@/lib/admin/reddit-report";
+import { loadPaged } from "@/lib/admin/paged";
 import { latestMarket, loadSnapshots, type MarketMap } from "@/lib/admin/market";
 import { holdActive, invoiceHold } from "@/lib/admin/records";
+import { heldOrderFor, waitingRequests } from "@/lib/admin/orders";
 import {
   combineOrders as combineOrdersDb,
   placeOrder as placeOrderDb,
@@ -124,7 +128,7 @@ type AdminContextValue = {
   // sides and a card can say it was answered.
   sentMessages: ShopMessage[];
   setSentMessages: Setter<ShopMessage[]>;
-  // Mail the junk filter (or the Junk button) kept out of Conversations
+  // Mail the junk filter (or the Junk button) kept off the Sell page
   // in the last JUNK_DAYS days, newest first, for the Sell page's Junk view.
   junkMessages: ShopMessage[];
   setJunkMessages: Setter<ShopMessage[]>;
@@ -133,7 +137,14 @@ type AdminContextValue = {
   sendShopEmail: (body: ShopEmailBody) => Promise<boolean>;
   // Close an open request (completed = sold or settled, dismissed = not
   // going anywhere) with an Undo toast, and put a closed one back.
-  closeRequest: (req: OrderRequest, status: "completed" | "dismissed") => Promise<boolean>;
+  // Dismissing a request with a live hold asks before letting it go;
+  // `release` skips the question (the hold already ran out, or the caller
+  // asked). `quiet` leaves the toasts to the caller.
+  closeRequest: (
+    req: OrderRequest,
+    status: "completed" | "dismissed",
+    opts?: { release?: boolean; quiet?: boolean }
+  ) => Promise<boolean>;
   restoreRequest: (req: OrderRequest) => Promise<boolean>;
   // Un-archive mail, each message to the status it's handed in with.
   restoreMessages: (mail: ShopMessage[]) => Promise<boolean>;
@@ -223,12 +234,14 @@ type AdminContextValue = {
 
   // Orders. placeOrder puts records in an order (continuing the open one
   // they share, else a new one) and mirrors the result locally; null
-  // when the write failed (already toasted). The rest edit one order.
+  // when the write failed (already toasted). `requestId` starts a fresh
+  // order for that shop request's own hold. The rest edit one order.
   placeOrder: (
     targets: DbRecord[],
     buyer: string,
     status: "held" | "invoiced" | "paid",
-    extra?: Partial<Order>
+    extra?: Partial<Order>,
+    requestId?: number
   ) => Promise<PlacedOrder | null>;
   // Change the credit (and its note) on an order in place.
   saveOrderCredit: (order: Order, credit: number, note: string) => Promise<boolean>;
@@ -239,7 +252,9 @@ type AdminContextValue = {
   // both), or undo it. No confirm — callers ask first.
   combineOrders: (a: Order, b: Order) => Promise<boolean>;
   splitOrder: (order: Order) => Promise<boolean>;
-  releaseOrder: (order: Order) => Promise<boolean>;
+  // Let a held order go: its records back on the shop, the order
+  // cancelled. `quiet` leaves the toasts to the caller.
+  releaseOrder: (order: Order, opts?: { quiet?: boolean }) => Promise<boolean>;
   // Release one record's hold; a held order it leaves empty is cancelled.
   releaseHold: (r: DbRecord) => Promise<boolean>;
   // The one un-sell path: records back on the shop, out of their parcels,
@@ -541,31 +556,41 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           return ok();
         }
         case "events": {
-          const res = await supabase
-            .from("record_events")
-            .select("record_id,event_type,session_id,created_at")
-            .gte(
-              "created_at",
-              new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-            )
-            .order("created_at", { ascending: false })
-            .limit(5000);
+          const since = new Date(
+            Date.now() - REPORT_DAYS * 24 * 60 * 60 * 1000
+          ).toISOString();
+          const res = await loadPaged<RecordEventRow>(
+            (from, to) =>
+              supabase
+                .from("record_events")
+                .select("record_id,event_type,session_id,created_at")
+                .gte("created_at", since)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to),
+            5000
+          );
           if (res.error) return fail("Interest history", res.error.message);
-          setEvents((res.data ?? []) as RecordEventRow[]);
+          setEvents(res.data);
           return ok();
         }
         case "visits": {
-          const res = await supabase
-            .from("shop_visits")
-            .select("session_id,path,record_id,referrer_host,created_at")
-            .gte(
-              "created_at",
-              new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString()
-            )
-            .order("created_at", { ascending: false })
-            .limit(10000);
+          const since = new Date(
+            Date.now() - REPORT_DAYS * 24 * 60 * 60 * 1000
+          ).toISOString();
+          const res = await loadPaged<ShopVisitRow>(
+            (from, to) =>
+              supabase
+                .from("shop_visits")
+                .select("*")
+                .gte("created_at", since)
+                .order("created_at", { ascending: false })
+                .order("id", { ascending: false })
+                .range(from, to),
+            10000
+          );
           if (res.error) return fail("Shop visits", res.error.message);
-          setVisits((res.data ?? []) as ShopVisitRow[]);
+          setVisits(res.data);
           return ok();
         }
         case "market": {
@@ -825,10 +850,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     };
   }, [fetchTables]);
 
-  // Flag this browser so the owner's own shop browsing isn't tracked.
+  // Keep this browser's visits to the admin's own domain out of Vercel
+  // Analytics. The shop is another domain and can't see this flag: there
+  // the owner opens the "Don't count this browser" link (lib/no-track.ts).
   useEffect(() => {
     try {
-      localStorage.setItem("cr_no_track", "1");
+      localStorage.setItem(NO_TRACK, "1");
     } catch {}
   }, []);
 
@@ -944,12 +971,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     targets: DbRecord[],
     buyer: string,
     status: "held" | "invoiced" | "paid",
-    extra?: Partial<Order>
+    extra?: Partial<Order>,
+    requestId?: number
   ): Promise<PlacedOrder | null> {
     try {
       const placed = await placeOrderDb(supabase, targets, buyer, status, {
         requests: orderRequests,
         extra,
+        requestId,
       });
       applyPlacedOrder(placed);
       return placed;
@@ -1050,7 +1079,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function releaseOrder(order: Order) {
+  async function releaseOrder(order: Order, opts: { quiet?: boolean } = {}) {
     try {
       const released = new Set(await releaseOrderDb(supabase, order));
       setRecords((prev) =>
@@ -1063,10 +1092,19 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setOrders((prev) =>
         prev.map((o) => (o.id === order.id ? { ...o, status: "cancelled" } : o))
       );
+      if (opts.quiet) return true;
       pushToast(
         "success",
-        `Released ${released.size} record${released.size === 1 ? "" : "s"} — back on the shop.`
+        `Released ${released.size} record${released.size === 1 ? "" : "s"}. Back on the shop.`
       );
+      // Anyone who asked after this buyer was told they'd hear about it.
+      const waiting = waitingRequests(released, order, orderRequests);
+      if (waiting.length > 0) {
+        pushToast(
+          "info",
+          `Also asked for: ${waiting.map((r) => r.ref_code).join(", ")}. They were waiting on this sale, so their card on the Sell page is ready to invoice.`
+        );
+      }
       return true;
     } catch (e) {
       pushToast("error", e instanceof Error ? e.message : "Release failed");
@@ -1278,7 +1316,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     if (invoiceHold(r)) {
       pushToast(
         "error",
-        `On invoice ${r.paypal_invoice_id ?? ""} — cancel it under Awaiting payment on the Sell page to release the record.`
+        `On invoice ${r.paypal_invoice_id ?? ""}. Cancel it from its card on the Sell page to release the record.`
       );
       return false;
     }
@@ -1472,7 +1510,28 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   // Closing a request files its mail away with it (the buyer's messages
   // filed against it are archived), so nothing of a finished conversation
   // is left behind on the Sell page. Undo brings both back.
-  async function closeRequest(req: OrderRequest, status: "completed" | "dismissed") {
+  // Dismissing a request whose records are still on hold for it lets them
+  // go too, after asking: the shop would show them on hold for nobody.
+  async function closeRequest(
+    req: OrderRequest,
+    status: "completed" | "dismissed",
+    opts: { release?: boolean; quiet?: boolean } = {}
+  ) {
+    const held = status === "dismissed" ? heldOrderFor(req, orders) : null;
+    const heldCount = held
+      ? records.filter((r) => r.order_id === held.id && !r.sold).length
+      : 0;
+    if (held && heldCount > 0) {
+      if (
+        !opts.release &&
+        !(await confirm(
+          `Close ${req.ref_code} and release its hold? ${heldCount} record${heldCount === 1 ? " goes" : "s go"} back on the shop.`,
+          "Close and release"
+        ))
+      )
+        return false;
+      if (!(await releaseOrder(held, { quiet: opts.quiet }))) return false;
+    }
     const now = new Date().toISOString();
     const { error } = await supabase
       .from("order_requests")
@@ -1507,12 +1566,12 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         ]);
       }
     }
+    if (opts.quiet) return true;
     // The card leaves the open list, so offer a way back.
-    pushToast(
-      "info",
-      `Request ${req.ref_code} ${status === "dismissed" ? "dismissed" : "closed"}.`,
-      { label: "Undo", onClick: () => void restoreRequest(req, mail) }
-    );
+    pushToast("info", `Request ${req.ref_code} closed.`, {
+      label: "Undo",
+      onClick: () => void restoreRequest(req, mail),
+    });
     return true;
   }
 
