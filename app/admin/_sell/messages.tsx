@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DbRecord, ShopMessage, ShopMessageStatus } from "@/lib/supabase";
 import { bodyText, messageSummary, replyGreeting } from "@/lib/admin/messages";
+import { MANUAL_REASON, type SenderRule } from "@/lib/admin/junk";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 import { PhotoPicker } from "../_shell/photo-picker";
@@ -12,10 +13,17 @@ import { buttonClass, inputClass, primaryButtonClass, timeAgo } from "../_shell/
 // Mail on the Sell page: the status writes, and the thread display and
 // reply box every sale's card shares.
 
-// Mark mail read, or archive it (with an Undo that puts each message back
-// as it was).
+// Mark mail read, archive it, or call a sender junk (each with an Undo
+// that puts every message back as it was).
 export function useMail() {
-  const { supabase, setMessages, setClosedMessages, restoreMessages, pushToast } = useAdmin();
+  const {
+    supabase,
+    setMessages,
+    setClosedMessages,
+    setJunkMessages,
+    restoreMessages,
+    pushToast,
+  } = useAdmin();
 
   async function setStatus(mail: ShopMessage[], status: ShopMessageStatus) {
     if (mail.length === 0) return true;
@@ -59,7 +67,96 @@ export function useMail() {
     );
   }
 
-  return { setStatus, markRead, archive };
+  // The admin's call on an address, for the inbound filter: block, allow,
+  // or (null) no call at all. Returns the error message, if any.
+  async function setSenderRule(email: string, rule: SenderRule | null) {
+    const { error } = rule
+      ? await supabase.from("shop_sender_rules").upsert({ email, rule })
+      : await supabase.from("shop_sender_rules").delete().eq("email", email);
+    return error?.message ?? null;
+  }
+
+  // Out of Junk and back on the Sell page, each message with the
+  // status it's handed in with; `rule` is what the sender's rule becomes.
+  async function unjunk(mail: ShopMessage[], email: string, rule: SenderRule | null) {
+    const now = new Date().toISOString();
+    const statuses = [...new Set(mail.map((m) => m.status))];
+    const results = await Promise.all(
+      statuses.map((status) =>
+        supabase
+          .from("shop_messages")
+          .update({ status, junk_reason: null, updated_at: now })
+          .in(
+            "id",
+            mail.filter((m) => m.status === status).map((m) => m.id)
+          )
+      )
+    );
+    const failed = results.find((r) => r.error)?.error;
+    if (failed) {
+      pushToast("error", `Couldn't move the mail back: ${failed.message}`);
+      return false;
+    }
+    const ids = new Set(mail.map((m) => m.id));
+    setJunkMessages((prev) => prev.filter((m) => !ids.has(m.id)));
+    setMessages((prev) =>
+      [...prev.filter((m) => !ids.has(m.id)), ...mail.map((m) => ({ ...m, junk_reason: null }))].sort(
+        (a, b) => b.received_at.localeCompare(a.received_at)
+      )
+    );
+    const ruleError = await setSenderRule(email, rule);
+    if (ruleError) pushToast("error", `Couldn't update the sender's rule: ${ruleError}`);
+    return true;
+  }
+
+  // Junk: this sender's mail leaves the Sell page for the Junk view, and
+  // whatever they send next is filed there on arrival.
+  async function junk(mail: ShopMessage[], email: string, who: string) {
+    const inbound = mail.filter((m) => m.direction === "in");
+    if (inbound.length === 0) return;
+    const now = new Date().toISOString();
+    const { error } = await supabase
+      .from("shop_messages")
+      .update({ status: "junk", junk_reason: MANUAL_REASON, updated_at: now })
+      .in(
+        "id",
+        inbound.map((m) => m.id)
+      );
+    if (error) {
+      pushToast("error", `Couldn't move the mail to Junk: ${error.message}`);
+      return;
+    }
+    const ids = new Set(inbound.map((m) => m.id));
+    setMessages((prev) => prev.filter((m) => !ids.has(m.id)));
+    setJunkMessages((prev) =>
+      [
+        ...inbound.map((m) => ({ ...m, status: "junk" as const, junk_reason: MANUAL_REASON })),
+        ...prev.filter((m) => !ids.has(m.id)),
+      ].sort((a, b) => b.received_at.localeCompare(a.received_at))
+    );
+    const ruleError = await setSenderRule(email, "block");
+    if (ruleError) {
+      pushToast("error", `Moved to Junk, but couldn't block ${email}: ${ruleError}`);
+      return;
+    }
+    pushToast(
+      "info",
+      `Mail from ${who} moved to Junk. More from ${email}, or with the same subject from someone new, will go there too.`,
+      { label: "Undo", onClick: () => void unjunk(inbound, email, null) }
+    );
+  }
+
+  // Not junk: everything listed from this sender goes back on the Sell
+  // page as new, and the filter leaves the address alone.
+  async function notJunk(mail: ShopMessage[], email: string) {
+    return unjunk(
+      mail.map((m) => ({ ...m, status: "new" as const })),
+      email,
+      "allow"
+    );
+  }
+
+  return { setStatus, markRead, archive, junk, notJunk };
 }
 
 const SHOWN = 3;

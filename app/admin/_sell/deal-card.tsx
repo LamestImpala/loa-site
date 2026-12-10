@@ -1119,6 +1119,15 @@ export function DealCard({
                   Archive
                 </button>
               ) : null}
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={locked}
+                onClick={() => void mail.junk(inbound, deal.loose!.email, who)}
+                title={`Spam or a sales pitch. It moves to Junk, and so does anything more from ${deal.loose.email} or with the same subject from someone new.`}
+              >
+                Junk
+              </button>
             </>
           ) : null}
           {deal.unread > 0 ? (

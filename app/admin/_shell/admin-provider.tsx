@@ -50,6 +50,7 @@ import { missingBlock, missingPlan } from "@/lib/admin/missing";
 import { removeMissing } from "@/lib/admin/missing-db";
 import { markSold, type SaleTerms } from "@/lib/admin/sales-db";
 import { buyerLabel } from "@/lib/admin/buyers";
+import { JUNK_DAYS } from "@/lib/admin/junk";
 import { useAdminSession } from "../admin-gate";
 import type { ConfirmRequest, Toast } from "./ui";
 
@@ -127,6 +128,10 @@ type AdminContextValue = {
   // sides and a card can say it was answered.
   sentMessages: ShopMessage[];
   setSentMessages: Setter<ShopMessage[]>;
+  // Mail the junk filter (or the Junk button) kept off the Sell page
+  // in the last JUNK_DAYS days, newest first, for the Sell page's Junk view.
+  junkMessages: ShopMessage[];
+  setJunkMessages: Setter<ShopMessage[]>;
   // Send mail as orders@ through /api/email-reply (the Resend key lives on
   // the server). False when it didn't go — already toasted.
   sendShopEmail: (body: ShopEmailBody) => Promise<boolean>;
@@ -350,6 +355,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [orderRequests, setOrderRequests] = useState<OrderRequest[]>([]);
   const [messages, setMessages] = useState<ShopMessage[]>([]);
   const [sentMessages, setSentMessages] = useState<ShopMessage[]>([]);
+  const [junkMessages, setJunkMessages] = useState<ShopMessage[]>([]);
   const [reviews, setReviews] = useState<ShopReview[]>([]);
   const [reviewInvites, setReviewInvites] = useState<ReviewInvite[]>([]);
   const [interest, setInterest] = useState<Record<number, RecordInterest>>({});
@@ -672,6 +678,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       ordersRes,
       messagesRes,
       sentRes,
+      junkRes,
       reviewsRes,
       invitesRes,
     ] = await Promise.all([
@@ -709,6 +716,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           .order("received_at", { ascending: false })
           .limit(200),
         supabase
+          .from("shop_messages")
+          .select("*")
+          .eq("direction", "in")
+          .eq("status", "junk")
+          .gte("received_at", new Date(Date.now() - JUNK_DAYS * 86_400_000).toISOString())
+          .order("received_at", { ascending: false })
+          .limit(50),
+        supabase
           .from("shop_reviews")
           .select("*")
           .order("created_at", { ascending: false })
@@ -730,6 +745,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         ordersRes,
         messagesRes,
         sentRes,
+        junkRes,
         reviewsRes,
         invitesRes,
       ].some((r) => r.error);
@@ -765,6 +781,10 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       pushToast("error", `Sent replies didn't load: ${sentRes.error.message}`);
     }
     setSentMessages((sentRes.data ?? []) as ShopMessage[]);
+    if (junkRes.error) {
+      pushToast("error", `Junk mail didn't load: ${junkRes.error.message}`);
+    }
+    setJunkMessages((junkRes.data ?? []) as ShopMessage[]);
     if (reviewsRes.error || invitesRes.error) {
       pushToast(
         "error",
@@ -1656,6 +1676,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     setMessages,
     sentMessages,
     setSentMessages,
+    junkMessages,
+    setJunkMessages,
     sendShopEmail,
     closeRequest,
     restoreRequest,

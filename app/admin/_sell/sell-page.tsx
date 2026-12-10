@@ -14,6 +14,7 @@ import { useSaleFlags } from "../_shell/sale-flags";
 import { buttonClass, drawerClass, primaryButtonClass } from "../_shell/ui";
 import { Closed } from "./closed";
 import { DealCard } from "./deal-card";
+import { Junk } from "./junk";
 import { usePasteDm } from "./paste-dm";
 import { SaleDesk } from "./sale-desk";
 import { useDesk } from "./use-desk";
@@ -26,7 +27,8 @@ import { useDesk } from "./use-desk";
 // goes out by itself when PayPal reports the payment. A deal that needs
 // changing opens in the Adjust drawer. Once paid, an order moves down the
 // Ship pages: Pick → Pack → Labels → Drop off. ?view=closed shows what
-// has left the open list.
+// has left the open list; ?view=junk shows the mail the junk filter kept
+// out of it.
 
 const SECTIONS: { move: DealMove; id: string; title: string; sub: string; empty: string }[] = [
   {
@@ -65,6 +67,7 @@ export function SellPage() {
     orderRequests,
     messages,
     sentMessages,
+    junkMessages,
     byId,
     ordersById,
     saleIds,
@@ -80,7 +83,9 @@ export function SellPage() {
     confirmRequest,
     pushToast,
   } = useAdmin();
-  const closedView = useSearchParams().get("view") === "closed";
+  const view = useSearchParams().get("view");
+  const closedView = view === "closed";
+  const junkView = view === "junk";
   const flags = useSaleFlags();
   const { checkAllInvoices, checkingAll, checkingOrderId } = usePaypalCheck();
 
@@ -265,7 +270,7 @@ export function SellPage() {
         title="Sell"
         description="One card per sale, from “a buyer wants records” to “paid”. The top group is what needs you; each card’s main button is its next step."
         actions={
-          closedView ? null : (
+          closedView || junkView ? null : (
             <>
               {hasInvoiced ? (
                 <button
@@ -296,15 +301,23 @@ export function SellPage() {
           {
             href: "/admin/sell",
             label: "Open",
-            active: !closedView,
+            active: !closedView && !junkView,
             count: yourMoveCount(deals),
             countLabel: "waiting on you",
           },
           { href: "/admin/sell?view=closed", label: "Closed", active: closedView },
+          {
+            href: "/admin/sell?view=junk",
+            // A plain number, not a badge: junk isn't work waiting.
+            label: junkMessages.length > 0 ? `Junk (${junkMessages.length})` : "Junk",
+            active: junkView,
+          },
         ]}
       />
       {closedView ? (
         <Closed />
+      ) : junkView ? (
+        <Junk />
       ) : (
         <>
           {/* Where older links pointed, before the page was one list. */}
@@ -335,7 +348,7 @@ export function SellPage() {
           <div className="mt-6 grid max-w-4xl grid-cols-1 gap-3">{nodes}</div>
         </>
       )}
-      {deskOpen && !closedView ? (
+      {deskOpen && !closedView && !junkView ? (
         <>
           <div aria-hidden className="fixed inset-0 z-30 bg-black/60" onClick={closeDrawer} />
           <aside role="dialog" aria-label="Adjust a sale" className={drawerClass}>

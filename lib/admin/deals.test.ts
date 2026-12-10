@@ -45,6 +45,7 @@ const mail = (over: Partial<ShopMessage> = {}): ShopMessage => ({
   request_id: null,
   order_id: null,
   status: "new",
+  junk_reason: null,
   received_at: iso(NOW - 30 * 60 * 1000),
   created_at: iso(NOW),
   updated_at: iso(NOW),

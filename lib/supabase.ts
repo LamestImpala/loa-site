@@ -246,7 +246,9 @@ export type OrderRequest = {
 // Mail to and from orders@curiouserrecords.com. Inbound rows come from
 // the Resend webhook (/api/email-inbound); outbound rows are replies sent
 // from the admin Inbox (/api/email-reply).
-export type ShopMessageStatus = "new" | "read" | "replied" | "archived";
+// "junk" is inbound mail the filter (lib/admin/junk.ts) or the admin kept
+// off the Sell page's cards; it lives in the Sell page's Junk view.
+export type ShopMessageStatus = "new" | "read" | "replied" | "archived" | "junk";
 
 export type ShopMessage = {
   id: number;
@@ -264,6 +266,7 @@ export type ShopMessage = {
   request_id: number | null;
   order_id: number | null;
   status: ShopMessageStatus;
+  junk_reason: string | null; // why it was filed as junk; null otherwise
   received_at: string;
   created_at: string;
   updated_at: string;

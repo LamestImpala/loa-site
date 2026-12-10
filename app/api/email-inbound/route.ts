@@ -11,6 +11,15 @@ import {
   sendEmail,
 } from "@/lib/email";
 import { bodyText, findRefCode } from "@/lib/admin/messages";
+import {
+  MANUAL_REASON,
+  SUBJECT_DAYS,
+  bodyKey,
+  junkReason,
+  subjectKey,
+  type JunkContext,
+  type SenderRule,
+} from "@/lib/admin/junk";
 import { ADMIN_URL } from "@/lib/hosts";
 
 // Mail to orders@curiouserrecords.com. Resend receives it and POSTs an
@@ -20,6 +29,10 @@ import { ADMIN_URL } from "@/lib/hosts";
 // own mailbox with Reply-To set to the sender. The signature check is the
 // auth, so the writes use the service role (same as the PayPal webhook).
 //
+// Junk (lib/admin/junk.ts) is filed too, as status "junk" with the reason,
+// but gets no copy to the admin's mailbox: it waits in the Sell page's
+// Junk view.
+//
 // Non-2xx answers make Resend retry, so: 401 for a bad signature, 502 when
 // the body couldn't be fetched or saved, 200 for duplicates and events we
 // don't handle.
@@ -27,6 +40,69 @@ import { ADMIN_URL } from "@/lib/hosts";
 export const maxDuration = 30;
 
 const ADMIN_MESSAGES_URL = `${ADMIN_URL}/sell#messages`;
+
+// How far back a sender's earlier mail counts for the repeat check.
+const REPEAT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A case-blind match on an address, as [operator, value] for .filter().
+// PostgREST reads * as a wildcard in a pattern, so an address carrying one
+// is matched as typed instead.
+const sameAddress = (email: string): [string, string] =>
+  email.includes("*") ? ["eq", email] : ["ilike", email.replace(/[\\%_]/g, "\\$&")];
+
+// What the junk filter needs to know about a sender: the admin's own call
+// on the address, whether the shop has dealt with them, what else they
+// sent lately, and the subjects of mail the admin sent to Junk by hand.
+// A lookup that fails counts as "known", so trouble reaching the database
+// lets mail in rather than hiding a buyer.
+async function senderContext(
+  supabase: ReturnType<typeof serviceSupabase>,
+  email: string,
+  hasRequest: boolean
+): Promise<JunkContext> {
+  const [op, value] = sameAddress(email);
+  const [rule, requests, orders, written, earlier, junked] = await Promise.all([
+    supabase.from("shop_sender_rules").select("rule").eq("email", email).maybeSingle(),
+    supabase.from("order_requests").select("id").filter("buyer_email", op, value).limit(1),
+    supabase.from("orders").select("id").filter("buyer_email", op, value).limit(1),
+    supabase
+      .from("shop_messages")
+      .select("id")
+      .eq("direction", "out")
+      .filter("to_email", op, value)
+      .limit(1),
+    supabase
+      .from("shop_messages")
+      .select("text_body, html_body")
+      .eq("direction", "in")
+      .eq("from_email", email)
+      .gte("received_at", new Date(Date.now() - REPEAT_WINDOW_MS).toISOString())
+      .order("received_at", { ascending: false })
+      .limit(20),
+    supabase
+      .from("shop_messages")
+      .select("subject")
+      .eq("direction", "in")
+      .eq("status", "junk")
+      .eq("junk_reason", MANUAL_REASON)
+      .gte("received_at", new Date(Date.now() - SUBJECT_DAYS * 86_400_000).toISOString())
+      .order("received_at", { ascending: false })
+      .limit(200),
+  ]);
+  for (const r of [rule, requests, orders, written, earlier, junked]) {
+    if (r.error) console.error("email-inbound: junk lookup failed:", r.error.message);
+  }
+  const unsure = Boolean(requests.error || orders.error || written.error);
+  return {
+    rule: ((rule.data as { rule?: SenderRule } | null)?.rule ?? null) as SenderRule | null,
+    known:
+      hasRequest ||
+      unsure ||
+      Boolean(requests.data?.length || orders.data?.length || written.data?.length),
+    earlier: (earlier.data ?? []).map((m) => bodyKey(m)),
+    junked: (junked.data ?? []).map((m) => subjectKey(m.subject)),
+  };
+}
 
 export async function POST(req: NextRequest) {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
@@ -92,6 +168,17 @@ export async function POST(req: NextRequest) {
   const headers = mail.headers ?? {};
   const inReplyTo =
     headers["in-reply-to"] ?? headers["In-Reply-To"] ?? null;
+  const junk = junkReason(
+    {
+      fromEmail: from.email,
+      fromName: from.name,
+      subject: mail.subject,
+      text,
+      html,
+      headers,
+    },
+    await senderContext(supabase, from.email, requestId != null)
+  );
   const { data: row, error } = await supabase
     .from("shop_messages")
     .insert({
@@ -107,7 +194,8 @@ export async function POST(req: NextRequest) {
       html_body: html,
       ref_code: refCode,
       request_id: requestId,
-      status: "new",
+      status: junk ? "junk" : "new",
+      junk_reason: junk,
       received_at: mail.created_at,
     })
     .select("id")
@@ -117,6 +205,8 @@ export async function POST(req: NextRequest) {
     console.error("email-inbound: insert failed:", error.message);
     return NextResponse.json({ error: error.message }, { status: 502 });
   }
+
+  if (junk) return NextResponse.json({ id: row.id, junk });
 
   // A copy for the admin's own inbox; Reply-To the sender so a Gmail
   // reply (sent as orders@ via Resend SMTP) goes straight back to them.
