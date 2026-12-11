@@ -7,18 +7,22 @@ import type { Shipment } from "@/lib/supabase";
 import { buyerLabel } from "@/lib/admin/buyers";
 import { awaitingDropOff, recentlyDroppedOff, UNDO_DROP_OFF_DAYS } from "@/lib/admin/pack-list";
 import { markDroppedOff, undoDropOff } from "@/lib/admin/shipments-db";
+import { dropOffAt, localDay, validDropOffDay } from "@/lib/admin/drop-off-date";
 import { movedShipHash } from "@/lib/admin/today";
 import { useAdmin } from "../_shell/admin-provider";
 import { NextStep, nextStepLinkClass } from "../_shell/next-step";
 import { EmptyState, PageHeader } from "../_shell/primitives";
-import { buttonClass, smallButtonClass } from "../_shell/ui";
+import { buttonClass, inputClass, smallButtonClass } from "../_shell/ui";
+import { DropOffDate } from "./drop-off-date";
 
 // Drop off: the last step of Pick → Pack → Labels → Drop off. Labeled
 // boxes sit here until they're at the post office; marking them gone
-// takes them off the order sheet and starts the review clock. A box
-// ticked by mistake can be put back for a week. What's left on each order
-// after that — telling PayPal, the fee, the after-sale checklist — is on
-// its card under Orders.
+// takes them off the order sheet and starts the review clock. The day
+// defaults to today and can be set back, for a run made before it was
+// marked; a box already marked can have its day changed below or on its
+// order's card. A box ticked by mistake can be put back for a week.
+// What's left on each order after that — telling PayPal, the fee, the
+// after-sale checklist — is on its card under Orders.
 export function DropOffPage() {
   const { supabase, records, shipments, setShipments, orders, loading, pushToast, confirm } =
     useAdmin();
@@ -50,6 +54,13 @@ export function DropOffPage() {
   const [left, setLeft] = useState<Set<number>>(new Set());
   const going = dropOff.filter((s) => !left.has(s.id));
   const [busy, setBusy] = useState<"drop" | number | null>(null);
+  // The day of the post office run: today unless the seller sets it back.
+  const [day, setDay] = useState<string | null>(null);
+  const today = localDay();
+  const runDay = day ?? today;
+  const runDayOk = validDropOffDay(runDay);
+  const sayDay = (d: string) =>
+    new Date(`${d}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
   async function putBack(ids: number[]) {
     if (busy) return;
@@ -71,11 +82,12 @@ export function DropOffPage() {
   }
 
   async function dropOffGoing() {
-    if (busy || going.length === 0) return;
+    if (busy || going.length === 0 || !runDayOk) return;
     const n = going.length;
+    const on = runDay === today ? "" : ` on ${sayDay(runDay)}`;
     if (
       !(await confirm(
-        `Mark ${n} labeled box${n === 1 ? "" : "es"} as dropped off?\n\n${going
+        `Mark ${n} labeled box${n === 1 ? "" : "es"} as dropped off${on}?\n\n${going
           .map((s) => `• Box #${s.id} — ${who(s)}`)
           .join("\n")}\n\nThey come off the order sheet.`,
         "Mark dropped off"
@@ -85,10 +97,11 @@ export function DropOffPage() {
     setBusy("drop");
     const ids = going.map((s) => s.id);
     try {
-      const sentAt = await markDroppedOff(supabase, ids);
+      const sentAt = await markDroppedOff(supabase, ids, dropOffAt(runDay));
       setShipments((prev) => prev.map((s) => (ids.includes(s.id) ? { ...s, sent_at: sentAt } : s)));
       setLeft(new Set());
-      pushToast("success", `${n} box${n === 1 ? "" : "es"} marked dropped off`, {
+      setDay(null);
+      pushToast("success", `${n} box${n === 1 ? "" : "es"} marked dropped off${on}`, {
         label: "Undo",
         onClick: () => putBack(ids),
       });
@@ -173,14 +186,38 @@ export function DropOffPage() {
               );
             })}
           </ul>
-          <button
-            type="button"
-            onClick={dropOffGoing}
-            disabled={going.length === 0 || busy !== null}
-            className={`mt-3 ${buttonClass}`}
-          >
-            {busy === "drop" ? "Saving…" : `Mark ${going.length} dropped off`}
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              type="button"
+              onClick={dropOffGoing}
+              disabled={going.length === 0 || busy !== null || !runDayOk}
+              className={buttonClass}
+            >
+              {busy === "drop" ? "Saving…" : `Mark ${going.length} dropped off`}
+            </button>
+            <label className="flex items-center gap-2 text-sm text-neutral-400">
+              Dropped off on
+              <input
+                type="date"
+                value={runDay}
+                max={today}
+                onChange={(e) => setDay(e.target.value || null)}
+                title="Today, unless the boxes left on an earlier day"
+                className={`${inputClass} px-2 py-1.5 [color-scheme:dark]`}
+              />
+            </label>
+            {!runDayOk ? (
+              <span className="text-sm text-amber-300">That day hasn&apos;t happened yet.</span>
+            ) : runDay !== today ? (
+              <button
+                type="button"
+                onClick={() => setDay(null)}
+                className="text-xs text-neutral-500 underline underline-offset-2 transition hover:text-white"
+              >
+                back to today
+              </button>
+            ) : null}
+          </div>
         </section>
       )}
 
@@ -192,6 +229,7 @@ export function DropOffPage() {
           </h2>
           <p className="mt-1 text-sm text-neutral-400">
             Marked one that stayed home? Undo puts it back on the list above.
+            Wrong day? Click the date to change it.
           </p>
           <ul className="mt-3 grid gap-2">
             {recent.map((s) => {
@@ -207,10 +245,24 @@ export function DropOffPage() {
                   </span>
                   <span className="text-xs text-neutral-500">
                     dropped off{" "}
-                    {new Date(s.sent_at as string).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                    })}
+                    <DropOffDate
+                      supabase={supabase}
+                      boxId={s.id}
+                      sentAt={s.sent_at as string}
+                      disabled={busy !== null}
+                      onSaved={(sentAt) => {
+                        setShipments((prev) =>
+                          prev.map((x) => (x.id === s.id ? { ...x, sent_at: sentAt } : x))
+                        );
+                        pushToast("success", `Box #${s.id} dropped off ${sayDay(localDay(sentAt))}`);
+                      }}
+                      onError={(m) => pushToast("error", m)}
+                    >
+                      {new Date(s.sent_at as string).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </DropOffDate>
                   </span>
                   <button
                     type="button"
