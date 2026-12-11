@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DbRecord, Invoice, Order, Shipment } from "@/lib/supabase";
 import { afterSaleChecklist, openAfterSale, type AfterSaleItem } from "@/lib/admin/after-sale";
 import { trackingLabel } from "@/lib/delivery";
+import { DropOffDate } from "./_ship/drop-off-date";
 import {
   deliveryBadge,
   deliveryStatus,
@@ -1664,12 +1665,17 @@ export function FulfillmentPanel({
                           </span>
                         ) : null}
                         {s.sent_at && !handDelivered(s) ? (
-                          <span
+                          <DropOffDate
+                            supabase={supabase}
+                            boxId={s.id}
+                            sentAt={s.sent_at}
+                            disabled={shipBusy}
                             className="rounded-full border border-white/15 px-2 py-0.5 text-xs text-neutral-400"
-                            title="Marked dropped off on the Drop off page"
+                            onSaved={(sentAt) => patchShipment(s.id, { sent_at: sentAt })}
+                            onError={(m) => note(shipKey, m, "error")}
                           >
                             Dropped off {new Date(s.sent_at).toLocaleDateString()}
-                          </span>
+                          </DropOffDate>
                         ) : null}
                         {s.sent_at && !handDelivered(s) && s.delivered_at ? (
                           <span

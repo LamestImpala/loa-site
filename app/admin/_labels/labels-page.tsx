@@ -35,6 +35,8 @@ import { readLabel } from "./pdf-text";
 // default to being cropped onto 4×6 pages so they print on the thermal
 // printer too; half-sheet stock is still a choice.
 // The files never leave the machine; only the tracking numbers are saved.
+// A label with no PDF to hand (printed straight from PayPal, say) goes in
+// through the typed row under the buttons: pick the box, type the number.
 
 type Row = {
   key: number;
@@ -608,12 +610,150 @@ export function LabelsPage() {
         </p>
       ) : null}
 
+      <TypedTracking
+        candidates={candidates}
+        boxLabel={boxLabel}
+        taken={new Set(rows.map((r) => r.parcelId).filter((id) => id != null))}
+        disabled={!!busy}
+        onSaved={() => setSavedBoxes((n) => n + 1)}
+      />
+
       <p className="mt-6 text-xs text-neutral-500">
         Print at 100% / Actual size — 4×6 on the thermal printer, or Letter for
         half-sheet stock — never “Fit to page”. Files are read in your browser
         and never uploaded; only the tracking numbers are saved.
       </p>
     </div>
+  );
+}
+
+// No PDF to drop — the label was printed straight from PayPal, or bought
+// somewhere else. Pick the box and type the number; saving does what a
+// dropped label does (the box becomes shipped, its records mirror the
+// number) without opening a sheet.
+function TypedTracking({
+  candidates,
+  boxLabel,
+  taken,
+  disabled,
+  onSaved,
+}: {
+  candidates: LabelCandidate[];
+  boxLabel: (c: LabelCandidate) => string;
+  taken: Set<number | null>; // boxes a dropped label is already going on
+  disabled: boolean;
+  onSaved: () => void;
+}) {
+  const { supabase, shipments, pushToast, patchShipmentLocal, updateRecords } = useAdmin();
+  const [parcelId, setParcelId] = useState<number | null>(null);
+  const [tracking, setTracking] = useState("");
+  const [mode, setMode] = useState<"paypal" | "manual">("paypal");
+  const [saving, setSaving] = useState(false);
+
+  const free = candidates.filter((c) => !taken.has(c.shipment.id));
+  // With one box waiting there is nothing to pick.
+  const chosenId =
+    parcelId != null && free.some((c) => c.shipment.id === parcelId)
+      ? parcelId
+      : free.length === 1
+        ? free[0].shipment.id
+        : null;
+  // Carriers print the number in groups; store it without the spaces.
+  const code = tracking.replace(/\s+/g, "");
+  const other = code
+    ? shipments.find(
+        (s) => s.tracking_code === code && s.id !== chosenId && s.status !== "refunded"
+      )
+    : undefined;
+
+  if (candidates.length === 0) return null;
+
+  async function save() {
+    const s = free.find((c) => c.shipment.id === chosenId)?.shipment;
+    if (!s || !code || other || saving || disabled) return;
+    setSaving(true);
+    try {
+      const patch = await setParcelTracking(supabase, s, code, { mode });
+      patchShipmentLocal(s.id, patch);
+      await updateRecords(s.record_ids ?? [], { tracking_number: code }, { quiet: true });
+      pushToast("success", `Saved tracking on Box #${s.id}.`);
+      setTracking("");
+      setParcelId(null);
+      onSaved();
+    } catch (err) {
+      pushToast("error", err instanceof Error ? err.message : "Saving failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section
+      aria-label="Type a tracking number"
+      className="mt-6 rounded-xl border border-white/10 px-3 py-3"
+    >
+      <h2 className="text-sm font-medium">No PDF? Type the tracking number</h2>
+      <p className="mt-0.5 text-xs text-neutral-500">
+        For a label you already printed. Saving marks the box shipped, the
+        same as dropping its PDF — nothing is printed.
+      </p>
+      {free.length === 0 ? (
+        <p className="mt-2 text-sm text-neutral-400">
+          Every box awaiting a label is matched to a PDF above.
+        </p>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select
+            value={chosenId ?? ""}
+            onChange={(e) => setParcelId(e.target.value ? Number(e.target.value) : null)}
+            aria-label="Box for the typed tracking number"
+            className={`min-w-0 max-w-full ${inputClass}`}
+          >
+            {free.length > 1 ? <option value="">— pick the box —</option> : null}
+            {free.map((c) => (
+              <option key={c.shipment.id} value={c.shipment.id}>
+                {boxLabel(c)}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            autoComplete="off"
+            value={tracking}
+            onChange={(e) => setTracking(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save();
+            }}
+            placeholder="tracking #"
+            aria-label="Tracking number"
+            className={`w-64 font-mono ${inputClass}`}
+          />
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value === "manual" ? "manual" : "paypal")}
+            aria-label="Where the label was bought"
+            title="A PayPal label is already on the transaction and the buyer was emailed. One bought elsewhere can be pushed to PayPal from the order's card."
+            className={inputClass}
+          >
+            <option value="paypal">PayPal label</option>
+            <option value="manual">Bought elsewhere</option>
+          </select>
+          <button
+            type="button"
+            onClick={save}
+            disabled={chosenId == null || !code || !!other || saving || disabled}
+            className={buttonClass}
+          >
+            {saving ? "Saving…" : "Save tracking"}
+          </button>
+        </div>
+      )}
+      {other ? (
+        <p className="mt-2 text-sm text-amber-300">
+          Tracking {code} is already on Box #{other.id}.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
