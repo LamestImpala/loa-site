@@ -38,14 +38,27 @@ Run test, lint and build before opening a pull request.
 - Environment variable names are listed in `docs/architecture.md`. None is needed to start the dev server. `.env*` files are git-ignored: never commit one.
 - Several job routes accept `?dry=1` to report without writing (`/api/delivery-check`, `/api/discogs-import`, `/api/review-requests`, the pick'em house and research routes). A dry pick'em run still spends Claude calls. Ask the owner before calling any job route against production.
 
+### Checking a storefront change
+
+- Look at the page at two widths before opening the pull request: a 1440px desktop and a 390px phone. The stylesheet's own breaks are 640px, 760px and 900px (`docs/shop.md`, section 7), so those two widths sit clearly on either side of all three.
+- Look at it once more with reduced motion on. The shop has `prefers-reduced-motion` blocks in `shop.css` and `celestial-motion.css`, the hero controller pauses, the disc turn is off and the 3D crate falls back to the flat one, so a change to any animation has a second state to check.
+- Put before and after screenshots, and any numbers you measured, in the pull request description.
+- **Measure speed and page weight on a production build, never on the dev server.** `next dev` compiles pages on demand and serves unoptimized bundles, so load times and sizes from it mean nothing. Run `npm run build`, then `npm start` (`next start`), and measure that. In a production build the shop is under `/records` only.
+- Keep screenshots and measurement output out of git.
+
 ## Branches and pull requests
 
 - `main` is protected: no direct pushes. Every change goes through a pull request.
 - Branches are named `claude/<topic>`, cut from a fresh `origin/main`. A local `main` can be far behind.
 - **Only merged `main` deploys to production.** A branch, an open pull request or a local edit is not live. If a fix "is not taking effect", check that it was merged.
 - Merging is the owner's decision. Ask first.
-- **Stacked pull requests:** before merging one with branch deletion, retarget the next pull request to `main`. Otherwise deleting the base branch closes the next pull request instead of retargeting it.
+- **Stacked pull requests:** before merging one with branch deletion, retarget the next pull request to `main` (`gh pr edit <next> --base main`, then `gh pr merge <current> --merge --delete-branch`). Otherwise deleting the base branch closes the next pull request instead of retargeting it.
+  - Recovery when that has already happened: a closed pull request cannot be reopened or retargeted while its base branch is gone. Push the merged pull request's head commit back under the deleted branch name (`git push origin <sha>:refs/heads/<branch>`), reopen the closed one (`gh pr reopen <n>`), retarget it (`gh pr edit <n> --base main`), then delete the restored branch again.
+  - After a retarget, the pull request's file list on GitHub can show stale entries for a while. Trust the real diff: `git diff origin/main...origin/<branch>`.
+  - `gh pr merge --delete-branch` deletes the local branch as well as the remote one (its help text: "Delete the local and remote branch after merge"). In a shared checkout that changes what the folder has checked out.
 - **Shared checkouts:** another session can switch branches in the same folder. Run `git branch --show-current` right before committing. Prefer your own worktree.
+  - If a commit did land on the wrong local branch, it can be published to the right one without a force push: `git push origin <sha>:refs/heads/claude/<topic>` is a plain fast-forward when the commit sits directly on top of that branch's remote tip. Do not force push or move branch pointers by hand to repair it.
+- **Conflicts:** when a pull request conflicts with `main`, bring the new `origin/main` into the branch and keep `main`'s side for any work that is not yours. Do not re-type another change by hand to make the conflict go away. (Rebase or merge: see Open questions.)
 - Update the doc for the area you changed in the same pull request.
 
 ## What must be checked on a Vercel preview
@@ -66,6 +79,8 @@ On the preview deployment of the pull request, check at least:
 - that shop pages load under `/records`.
 
 A preview host is neither the shop host nor the LOA host, so the host branches in `proxy.ts` (the shop rewrite and the redirects) do not run there. Cover those with the dev server on `shop.localhost` and by reading the code, and check the live hosts after the merge.
+
+**A preview deployment uses the production database too.** `SUPABASE_URL` and the publishable key in `lib/supabase.ts` are constants with no per-environment switch, and `lib/supabase-service.ts` builds the service client from the same URL. So on a pull request's preview a save in the signed-in admin writes real rows, exactly as it would locally. A submitted request form, or a button that calls a job route (for example a pick'em line refresh), does the same wherever the preview environment has the service role key. Read pages on a preview; do not click write controls there. If the pull request needs a migration that is not applied yet, the new code on the preview is also running against the old schema.
 
 ## Deploys
 
@@ -113,4 +128,7 @@ There is none for code quality. The only workflow in `.github/workflows/` is the
 ## Open questions
 
 - Branch protection on `main` and the Vercel production branch are settings outside the repo. They are stated here as the working rules, not read from code.
+- The GitHub behaviours under "Branches and pull requests" (a pull request closing when its base branch is deleted, the file list lagging after a retarget) and the two check widths (1440px and 390px) are working notes from past pull requests in this repo, not values in the code. Only the `--delete-branch` help text was checked.
+- Rebase or merge on a conflict: one planning rule says to rebase a conflicting pull request on the new `origin/main`. Rebasing a branch that is already pushed needs a force push, and a later working note records conflicts being settled by merging `main` into the branch instead. Which of the two is the standing rule is not settled. Both agree on the part stated above: take `main`'s version of other people's work and do not hand-merge it.
+- Which environment variables a preview deployment has (the service role key in particular) cannot be read from the repo, so whether a public form or a job route can actually write from a preview is not confirmed. The database it would write to is the production one either way.
 - The minimum Node version for `npm test` is not recorded anywhere in the repo.

@@ -254,3 +254,9 @@ research 21:00 UTC Wednesday and 14:00 UTC Thursday, then the news pass at 15:30
 digest is older than its call. Vercel invokes a cron `path` as written, query string included; a scheduled
 news pass shows a `scope` block in its JSON (the Vercel log), so a run without one means the query string
 was dropped. To try it by hand, `?since=call&dry=1` returns the scope and the picks without writing them.
+
+## Notes added after the move
+
+These notes were added after the text above was moved here; they are not part of the original.
+
+- The shadow price engine covers spreads and totals only. `MARKETS` in `lib/pickem-engine.ts` is `["spread", "total"]` (type `EngineMarket`), so the engine never locks a moneyline play. The design note for the first version gives the reason as proportional vig removal mispricing longshots; that reason is not recorded in the code.

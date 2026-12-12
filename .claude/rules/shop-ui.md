@@ -19,5 +19,10 @@ paths:
 - Phones: the main break is 640px (641px for min-width), repeated in a few `matchMedia` calls; 44px touch targets; hover effects inside `@media (hover: hover)`; touch disc lift is 30px.
 - Layout: a grid wrapper around a sideways-scrolling row needs `grid-template-columns: minmax(0, 1fr)` or `min-width: 0`. `.shop-garden` is a stacking context (`z-index: 1`); use `overflow: clip`, not `hidden`, and no `background-attachment: fixed`.
 - Shop links are root-relative shop paths; test on `shop.localhost:<port>` under `next dev`, not `/records` on plain localhost.
+- No third-party origins. The content security policy (`contentSecurityPolicy()` in `lib/security-headers.ts`) allows scripts, styles, fonts and connections from the site itself (plus the database host for connections), and images only from the listed hosts. Do not load a script, stylesheet, font, embed or tracker from another site; fonts come through `next/font` and covers through `/_next/image`.
+- Buyer-facing text uses no long dashes, except the itemized request lines, which keep ` — ` because `lib/order-parse.ts` splits on it. Do not change that separator or the `Media:` / `Sleeve:` / `Cond:` wording without changing the parser and its tests.
+- A card stacks artist over title (`StackedName`); every other shop text writes the name with `itemName()` from `lib/items.ts`.
+- Keep the established look (ivory page, indigo ink, burgundy actions, gold rules; IM Fell, Alice and Caslon figures) and the themed wording already in use ("Drink me" for a price drop, "Sold: gone down the rabbit hole"). Use the existing tokens; do not add colours or typefaces.
+- Before opening a pull request, check the page at 1440px and 390px wide and with reduced motion on; measure speed on a production build, not `next dev` (`docs/testing-and-deploy.md`).
 
 Full detail: `docs/shop.md`.

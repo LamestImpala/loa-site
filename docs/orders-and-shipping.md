@@ -135,6 +135,8 @@ Every shipping label is bought in PayPal's Shipping Center. Batch the shipping i
 6. **Drop off (`/admin/ship`).** After the post office run, **Mark dropped off**.
 7. **Finish (Ship, Orders).** On each order card: Push to PayPal for a label bought elsewhere, Sync from PayPal for the fee, then the after-sale list and **Mark done**. For Reddit buyers the card offers **Copy trade confirmation** and **Copy buyer nudge**.
 
+**There is no "trade confirmed" flag.** The Reddit confirmation is a comment on the sale thread, which the admin cannot see, so `afterSaleChecklist()` in `lib/admin/after-sale.ts` gives that item the state `manual` until the order is marked done (`orders.completed_at`), and then shows it as done on the seller's word. `invoices.reddit_thread_url` is an optional per-sale thread address (blank means the saved sale post), not proof that a confirmation was posted. Do not build a "needs confirmation" count or filter on either field without asking the owner.
+
 Keep the boxes on the table in Box # order. The labels print in that order.
 
 Printing:

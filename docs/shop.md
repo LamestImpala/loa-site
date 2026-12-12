@@ -23,7 +23,21 @@ One Next.js app serves two sites. `proxy.ts` routes by host, using the constants
 | `/review/<token>` | `review/[token]/page.tsx` | Private review form (`force-dynamic`, noindex) |
 | anything else | `app/global-not-found.tsx` | Server-rendered 404 in the shop frame |
 
+The 404, and why it is a global file:
+
+- `app/global-not-found.tsx` is switched on by `experimental.globalNotFound` in `next.config.ts`. Next renders it on the server with a 404 status in place of the layouts, so it brings its own `<html>`, styles and analytics, and asks `isShopRequest()` (`app/(shop)/shop-request.ts`) which site's page to draw.
+- It replaced a catch-all page under the shop that called `notFound()`. The comment at the top of the file records the reason: in Next 16 a 404 thrown from a page is drawn in the browser only, so the HTML a crawler or a slow phone received had an empty `<body>` and the home page's title. Do not bring the catch-all route back.
+- Known gap: an item page whose listing has come down still calls `notFound()` and lands on `records/not-found.tsx`. That is a 404 thrown from a page, so by the same comment it is drawn in the browser, not in the server HTML. Both files draw the same `ShopNotFound` page.
+
 Item kinds: records, posters and equipment are all rows of the `records` table with `kind` = `record`, `poster` or `gear` (null means record). `lib/items.ts` is the one place that knows the differences (`kindOf`, `KIND_PREFIX`, `itemPath`, `itemName`, `itemSubtitle`, shipping rules). Posters and Equipment drop out of the nav and footer while they have nothing for sale (`ShopFrame` in `app/(shop)/shop-frame.tsx`); their pages still answer.
+
+Adding a kind touches these places:
+
+- `ItemKind` in `lib/supabase.ts`, then `KINDS` and every map typed `Record<ItemKind, ...>` in `lib/items.ts` (`KIND_LABELS`, `KIND_PLURALS`, `KIND_PREFIX`, `KIND_ORDER`), plus the `switch` in `itemSubtitle()` and `itemSpecLine()` and the rate in `shippingFor()`. The build fails on a map that misses a kind.
+- `CONFIG` in `records/items-client.tsx` (search, filters, sorts, tags and wording of the list page for every kind except records).
+- `records/_item/item-page.tsx`: `LIST_PATH` and the branches on `kind` in the metadata, the JSON-LD and the page.
+- A route folder for the item page (like `p/[slug]`) and a list page (like `posters/page.tsx`), the tab in `shop-nav-links.tsx`, and `SHIPPING_SHORT` and `SHIPPING` in `records/buying-terms.tsx`.
+- The database: the `records_kind_check` constraint (`supabase/migrations/20261105_item_kinds.sql`) and the shipping rule inside `validate_order_request()`, which must match `shippingFor()`.
 
 ## 2. File map
 
@@ -149,6 +163,8 @@ Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes.
   - Covers are two to a row; the cover `sizes` hint is `40vw`, matched to the 480 step in `images.imageSizes` (`next.config.ts`).
   - Touch targets are 44px. Catalog prices go from 19px to 21px.
   - The phone "reading text" block near the end of the file raises body passages to 15 or 16px. It must stay after the base rules it restates.
+  - The buying strip under the hero (`.shop-buying-strip-line`) goes the other way: 14.5px on wide screens, 14px at 640px and under, and it is not in the reading-text block. Each fact is `white-space: nowrap` and the last fact shares its line with the link, so a larger size can push that line past the edge of a narrow phone. Check a narrow phone before raising it.
+  - The base size on `.shop` (15px, 16px on phones) reaches very little text: nearly every component rule sets its own `font-size`. Changing the base does not resize the shop; change the rule for the passage.
   - Hover effects sit inside `@media (hover: hover)` so a tap leaves nothing stuck.
 - Stacking and overflow:
   - `.shop-garden` is its own stacking context with `z-index: 1`. Without that z-index the fixed bars inside it (buy bar, bundle bar) would sit under the footer. The hero band and celestial strip are `z-index: 2` so their shadows fall on the wall.
@@ -157,6 +173,20 @@ Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes.
   - The garden art is an absolutely positioned track (`.shop-garden-art`) whose sticky `::before` is capped at `min(100vh, 100%)`. Do not pin art to the wall with a negative margin and rely on clipping: iOS Safari drops the clip briefly during a fling. Do not use `background-attachment: fixed` (iOS ignores it).
 - Grid wrapper rule: a grid item defaults to `min-width: auto`, so a `nowrap` row inside it widens the column instead of scrolling. Any grid wrapper around a sideways-scrolling row needs `grid-template-columns: minmax(0, 1fr)` (see `.shop-more-panel`) or `min-width: 0` on the item (see `.shop-controls > *`).
 - Reduced motion is handled in three `prefers-reduced-motion` blocks in `shop.css` plus one in `celestial-motion.css`; new animation needs an entry.
+
+### Look and wording
+
+- The theme is Alice in Wonderland ("curiouser and curiouser"), set like an illustrated Victorian book. The header comment of `shop.css` calls it the "Wonderland" design system.
+- The look, as the tokens on `.shop` and their comments define it: a warm ivory page (`--color-bg`), midnight-indigo ink (`--color-text`, `--color-ink`), burgundy for actions (`--color-accent`), and antique gold (`--color-accent-2`) for rules and borders only, because it is too light for small text. Night surfaces (`--color-ink`, `--color-garden`, `--color-sky`) carry the hero, the garden wall and the footer. The sheet has a double gold rule just inside its edge, and controls are square-cornered plates, not pills.
+- The art is the engraved White Rabbit emblem, the celestial engraving in the hero and the midnight-garden wall (section 8). Type is IM Fell and Alice with Caslon figures (Fonts, above).
+- Themed wording is used for a few states and kept the same everywhere it appears:
+  - a price drop is "Drink me" (the tag on cards, the crate and the item page, the "Drink me: overnight price drops" row, and the footer and terms lines that explain it);
+  - a sold item reads "Sold: gone down the rabbit hole" (`records-client.tsx`, `items-client.tsx`, `crate.tsx`, `_item/item-client.tsx`);
+  - the crate's random related pick is "Down the rabbit hole" (`crate.tsx`);
+  - stock is "on the shelf": "Just in", "Newest on the shelves", "More from the shelves", and the 404's "That one isn't on the shelf." (`shop-not-found.tsx`).
+- Plain wording is used where a buyer must not misread: the hold note is "On hold: pending sale to another buyer" (`HeldRequest` in `shop-ui.tsx`), and prices, grades, shipping and returns are stated literally.
+- Names: a card writes artist over title on two lines (`StackedName` in `records/stacked-name.tsx`). Everywhere else in shop text (page titles, alt text, captions, labels read by screen readers, email subjects) the name is one line from `itemName()` in `lib/items.ts`, joined with ` · `.
+- Text shown to buyers uses no long dashes. The one exception is the itemized item lines (`bundleBreakdown()` in `lib/records.ts`, and the single-item request message in `shop-ui.tsx`), which keep ` — ` between fields because the admin's parser splits on it (`lib/order-parse.ts`; see "Message line format" in `docs/email.md`).
 
 ## 8. Brand assets and generators
 
@@ -172,7 +202,7 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - Hero `sizes` rule (`records/celestial-art.tsx`): the hint is `(max-width: 900px) 100vw, 1200px`, not the column width. The column is tall and narrow, so the engraving is scaled by height and drawn about 1,200px wide; a narrower hint serves a file that gets stretched and looks grainy. The source for the hero is `celestial-2304.webp`, enlarged once with Lanczos in `brand-images.mjs`.
 - The garden wall and celestial strip are CSS backgrounds chosen with `image-set()` (AVIF first, WebP fallback), with smaller cuts under 640px. `GardenWall` preloads the wide AVIF; keep its path and media query in step with `shop.css`.
 - Share card: the words are set with Satori (`ImageResponse` imported from Next's compiled `@vercel/og`), because sharp's text rendering only sees installed system fonts. Fonts are fetched once and cached under `node_modules/.cache/`.
-- sharp runs chained operations in a fixed order whatever order they are written in; `shop-icons.mjs` splits its steps into separate pipelines for that reason.
+- sharp runs chained operations in a fixed order (extract, extend, composite, flatten) whatever order they are written in; `shop-icons.mjs` splits its steps into separate pipelines for that reason. Two more details from the same script: the soft mask is blurred as a one-channel raw image and then cut back to one channel with `extractChannel(0)` before `joinChannel()`, and `removeAlpha()` runs in a pipeline of its own ahead of `joinChannel()`, because sharp would otherwise drop the alpha it had just joined.
 - Some outputs are generated but not referenced by app code today: the un-toned `garden-1000.webp` and `garden-1536.webp`, `celestial-960.webp`, `logo-720.webp`, `logo-share.png`.
 - Do not overwrite repo assets, `lib/celestial-motion.mjs` or `celestial-motion.css` with files from an outside design handoff. The repo copies were adapted to this layout (crops, star coordinates, timings). Change the source in `assets/brand-source/` and re-run the script.
 
@@ -209,6 +239,9 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - three.js loads only for the Crate view, and only where WebGL 2 and motion are available; everyone else keeps the flat crate.
 - Covers reach WebGL and the product feed through the Next image route, because the cover host allows neither cross-origin reads nor crawlers.
 - Hand-written CSS scoped under `.shop`: the shop has its own look and shares a bundle with a differently themed site.
+- One established look: the engraved emblem and the two engravings, IM Fell and Alice with Caslon figures, the ivory sheet with its double gold rule, and the ivory, indigo, burgundy and gold palette in `shop.css` ("Look and wording" in section 7). New shop work keeps it and uses the existing tokens instead of adding colours or typefaces.
+- Names are stacked on cards and written on one line with ` · ` elsewhere (`StackedName`, `itemName()`); the only shop text that joins artist and title with a long dash is the itemized item lines the parser reads.
+- The 404 for an unknown address is a global file rendered on the server, not a catch-all route (section 1).
 - A separate figures font for prices: the display fonts' old-style figures misread at small sizes.
 - Brand images are generated by scripts and committed, including a static share card: nothing is rendered per request.
 - The feed fails loudly (503) rather than sending an empty list.
@@ -220,3 +253,7 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - `content-visibility` on catalog cards: a note says grid cards use it (so off-screen cards measure zero). No such rule exists in `shop.css` today. It may have been removed on purpose or lost.
 - `ShopHero` comment versus CSS: the comment in `records/shop-hero.tsx` describes the copy "on an ivory leaf", while `.shop-hero-band` in `shop.css` draws one night-sky plate. One of the two is out of date.
 - "Last in the file": the comment on the phone reading-text block in `shop.css` says it is last so that it outranks the base rules, but the page-transition rules now follow it. Nothing conflicts today; either the comment or the order could be tidied.
+- Solid-colour discs on touch screens: a build note observes that at the 30px touch lift a solid-colour disc's label stays hidden behind the cover, so its turn is hard to see. The CSS confirms the lift (`.disc-peek.is-turning` moves up 30px); how much of the disc and label that exposes was not measured here, and no one has asked for a change.
+- Buying strip size on narrow phones: a build note says the strip stays at 14px on phones because its last line stops fitting a 360px-wide screen at anything larger. The 14px rule and the `nowrap` facts are in `shop.css`; the 360px limit was not re-measured.
+- Themed hold wording: an early design note lists themed hold notes (a White Rabbit line) beside "Drink me" and the rabbit-hole sold state. The hold note in the code today is plain ("On hold: pending sale to another buyer"). Whether the plain wording is the intended final form is not recorded.
+- Server HTML of a removed item's 404: the comment in `app/global-not-found.tsx` says a `notFound()` thrown from a page is drawn in the browser only, and item pages still use that path. The response a crawler gets for a removed item (status code and body) was not fetched for this doc.

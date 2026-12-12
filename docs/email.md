@@ -24,6 +24,18 @@ The email path also sends two emails after the response, both from the orders ma
 - The trigger `validate_order_request` then keeps only listed, unsold ids, recomputes the item snapshot and totals, cleans the name, handle, email and note, and refuses an email request with no usable address.
 - The buyer's confirmation never repeats their note, and greets them by name only when the name is a few plain words (`greetingName`). The form cannot be used to send a stranger's text from the shop's address. The admin notification keeps both.
 
+### Message line format
+
+The itemized lines of a request must keep their shape, because `lib/order-parse.ts` reads them back when a DM is pasted or an email is turned into a sale.
+
+- Where the lines are written: `bundleBreakdown()` in `lib/records.ts` (the bundle DM, the mailto fallback, the sale-desk reply, and through `quoteLines()` in `lib/order-request.ts` the text of both request emails) and `singleRequestMessage()` in `app/(shop)/records/shop-ui.tsx`. The condition segment comes from `itemSpecLine()` in `lib/items.ts`.
+- The shapes: `1. Artist — Title — Media: NM / Sleeve: VG+ — $63` for a record, and `1. Artist — Title — Cond: Excellent · 18 × 24 in — $120` for a poster or equipment. The single-item message writes `Artist — Title` on one line and the condition and price on a later one.
+- What the parser splits on: the separator `SEP`, defined as `\s*[—–-]{1,2}\s*`. That is an em dash, an en dash or a hyphen, single or doubled, with any whitespace around it, so a buyer who retypes ` — ` as ` - ` or ` -- ` still parses. The shop itself always writes ` — ` (space, em dash, space).
+- Four line patterns are tried in order: `FULL_LINE` (needs the literal words `Media:` and `Sleeve:` with a `/` between), `SPEC_LINE` (needs a segment starting `Cond:`), `PRICED_LINE` (artist, title, then `$` and a number) and `BARE_LINE` (artist and title only). A leading `1.` or `1)` is optional.
+- Lines the parser skips: those starting `Subtotal`, `Shipping`, `Equipment shipping` or `Total` followed by `:` or `(`, the `Ref:` line (`REF_LINE_RE` in `lib/records.ts`), and any line containing `(Found on`.
+- **Changing the message template breaks parsing.** A new separator, different `Media:` / `Sleeve:` / `Cond:` wording, a moved price or renamed totals labels all need a matching change in `lib/order-parse.ts` and a case in `lib/order-parse.test.ts`, in the same pull request.
+- This is the one place buyer-facing text keeps a long dash on purpose. Names everywhere else come from `itemName()` in `lib/items.ts`, which joins with ` · `; the comment above it records the exception.
+
 ### Rate limiting
 
 Limits exist in two places, and the numbers must be kept in sync:
