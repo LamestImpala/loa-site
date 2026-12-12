@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RecordEventRow, RedditPost, ShopVisitRow } from "../supabase.ts";
-import { fromReddit, redditReport } from "./reddit-report.ts";
+import { fromReddit, recentInterest, redditReport } from "./reddit-report.ts";
 
 const T0 = Date.parse("2026-12-06T16:00:00Z");
 const HOUR = 3600 * 1000;
@@ -84,10 +84,12 @@ test("what a visitor does counts for the post they last came from, for a week", 
   const [b, a] = report.rows;
   assert.deepEqual([a.visitors, a.opened, a.added, a.asked], [3, 1, 1, 0]);
   assert.deepEqual(a.records, [
-    { recordId: 1, visitors: 1, inPost: true },
-    { recordId: 9, visitors: 1, inPost: false },
+    { recordId: 1, visitors: 1, added: 1, asked: 0, inPost: true },
+    { recordId: 9, visitors: 1, added: 0, asked: 0, inPost: false },
   ]);
   assert.deepEqual([b.visitors, b.opened, b.added, b.asked], [1, 0, 0, 1]);
+  // The ask is filed under its record even though nobody opened it from b.
+  assert.deepEqual(b.records, [{ recordId: 1, visitors: 0, added: 0, asked: 1, inPost: true }]);
 });
 
 test("posts from before tags are matched by date, repeat copies as one post", () => {
@@ -135,4 +137,35 @@ test("copies nobody came from are left out, except the newest and those with a U
   ];
   assert.deepEqual(ids(redditReport(posts, [visit("s", 0)], [])), [[3, 0], [2, 0]]);
   assert.deepEqual(redditReport([], [], []), { rows: [], other: 0 });
+});
+
+test("recent interest: clicks summed over the two newest posts that brought anyone", () => {
+  const posts = [
+    post(1, 0, { tag: "a", record_ids: [1, 2] }),
+    post(2, 7 * DAY, { tag: "b", record_ids: [2, 3] }),
+    post(3, 14 * DAY, { tag: "c", record_ids: [2, 3, 4] }),
+    post(4, 14 * DAY + HOUR, { tag: "d", record_ids: [5] }), // copied, never posted
+  ];
+  const report = redditReport(
+    posts,
+    [
+      visit("old", HOUR, { ...reddit, campaign: "a", record_id: 1 }), // third post back: ignored
+      visit("s1", 7 * DAY + HOUR, { ...reddit, campaign: "b", record_id: 2 }),
+      visit("s2", 7 * DAY + HOUR, { ...reddit, campaign: "b", record_id: 2 }),
+      visit("s2", 7 * DAY + 2 * HOUR, { record_id: 9 }), // browsed to one no post listed
+      visit("s3", 14 * DAY + 2 * HOUR, { ...reddit, campaign: "c", record_id: 2 }),
+      visit("s3", 14 * DAY + 3 * HOUR, { record_id: 1 }), // listed only in the ignored post
+    ],
+    [click("s3", 14 * DAY + 4 * HOUR, "bundle_add", 9), click("s1", 7 * DAY + 2 * HOUR, "buy_request", 3)]
+  );
+  assert.equal(report.rows[0].post.id, 4, "the unposted copy is the newest row");
+  const interest = recentInterest(report);
+  assert.deepEqual(Object.fromEntries(interest), {
+    1: { visitors: 1, added: 0, asked: 0, posts: 0 }, // found by browsing this time
+    2: { visitors: 3, added: 0, asked: 0, posts: 2 },
+    3: { visitors: 0, added: 0, asked: 1, posts: 2 },
+    4: { visitors: 0, added: 0, asked: 0, posts: 1 }, // listed, nobody opened it
+    9: { visitors: 1, added: 1, asked: 0, posts: 0 },
+  });
+  assert.equal(recentInterest(redditReport([], [], [])).size, 0);
 });
