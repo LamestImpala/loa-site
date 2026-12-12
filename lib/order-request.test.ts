@@ -155,6 +155,33 @@ test("buyer confirmation: a name is repeated only when it is a few plain words",
   assert.match(adminNotificationEmail({ ...args, buyerName: "Jane2" }).subject, /from Jane2 /);
 });
 
+test("bundle deal: both emails show the deal line and the lower total for 4 records", () => {
+  const four = {
+    ...args,
+    dealOn: true,
+    items: [
+      { artist: "Can", title: "Ege Bamyasi", media: "NM", sleeve: "VG+", price: 30 },
+      { artist: "Can", title: "Tago Mago", media: "VG+", sleeve: "VG+", price: 30 },
+      { artist: "Can", title: "Future Days", media: "VG+", sleeve: "VG", price: 25 },
+      { artist: "Can", title: "Soon Over Babaluma", media: "VG+", sleeve: "VG+", price: 22 },
+    ],
+  };
+  const buyer = buyerConfirmationEmail(four);
+  assert.match(
+    buyer.text,
+    /Subtotal: \$107\nShipping: \$0[^\n]*\nBundle deal: 10% off 4\+ records, -\$10\.70\nTotal: \$96\.30/
+  );
+  assert.match(buyer.html, /Bundle deal: 10% off 4\+ records, -\$10\.70 · <strong>Total \$96\.30<\/strong>/);
+  assert.match(adminNotificationEmail(four).subject, /— \$96\.30$/);
+  // The item lines keep their listed prices.
+  assert.match(buyer.text, /4\. Can — Soon Over Babaluma — Media: VG\+ \/ Sleeve: VG\+ — \$22\n/);
+  // Not on: the same request reads at full price.
+  assert.match(buyerConfirmationEmail({ ...four, dealOn: false }).text, /Total: \$107/);
+  assert.doesNotMatch(buyerConfirmationEmail({ ...four, dealOn: false }).text, /Bundle deal/);
+  // On, but only two records: no deal line.
+  assert.doesNotMatch(buyerConfirmationEmail({ ...args, dealOn: true }).text, /Bundle deal/);
+});
+
 test("buyer confirmation: carries the away notice only when a pause is set", () => {
   const shippingPause = { from: "2026-11-03", until: "2026-11-11", shipsOn: "2026-11-12", note: "" };
   const m = buyerConfirmationEmail({ ...args, shippingPause });

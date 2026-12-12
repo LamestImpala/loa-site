@@ -2614,6 +2614,11 @@ html:has(.shop) {
   color: var(--color-neutral-700);
   margin: 0;
 }
+/* "Bundle deal: 10% off 4+ records, -$12": the deal the total already
+   takes off, in the burgundy of the buy buttons. */
+.shop .shop-dialog-hint-deal {
+  color: var(--color-accent-700);
+}
 .shop-dialog-hint-pause {
   padding: var(--space-2) var(--space-3);
   background: var(--color-accent-2-100);

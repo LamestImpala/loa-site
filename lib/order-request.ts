@@ -11,6 +11,7 @@ import {
 import { HOLD_HOURS } from "./admin/orders.ts";
 import { shippingPauseSentence, type ShippingPause } from "./shipping-pause.ts";
 import { ADMIN_URL } from "./hosts.ts";
+import { bundleDealLine, formatDollars } from "./bundle-deal.ts";
 
 // The shop's "Request to buy": what the two forms (email, Reddit DM) may
 // send, and the two emails that go out when an email request lands — a
@@ -112,6 +113,9 @@ export type RequestEmailArgs = {
   // buyer already had, which this buyer is next in line for.
   held?: BundleItem[];
   pending?: BundleItem[];
+  // The weekend bundle deal was on when the request came in, so its
+  // totals take it off, as the trigger did when it saved the request.
+  dealOn?: boolean;
 };
 
 const names = (items: BundleItem[]) => items.map((r) => itemName(r.artist, r.title)).join("; ");
@@ -124,16 +128,18 @@ export function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function quoteLines(items: BundleItem[]) {
-  const b = bundleBreakdown(items);
-  const { lines, subtotal, shipping, total, shippingDetail, shippingNote } = b;
+function quoteLines(items: BundleItem[], dealOn = false) {
+  const b = bundleBreakdown(items, 0, dealOn);
+  const { lines, subtotal, shipping, deal, shippingDetail, shippingNote } = b;
+  const total = formatDollars(b.total);
   const text = [
     ...lines,
     "",
     `Subtotal: $${subtotal}`,
     `Shipping: $${shipping}${shippingDetail ? ` (${shippingDetail})` : ""}`,
     ...(shippingNote ? [shippingNote] : []),
-    `Total: $${total}`,
+    ...(deal > 0 ? [bundleDealLine(deal)] : []),
+    `Total: ${total}`,
   ].join("\n");
   const html = `<ol>${b.items
     .map((r) => {
@@ -144,7 +150,7 @@ function quoteLines(items: BundleItem[]) {
     })
     .join("")}</ol><p>Subtotal $${subtotal} · Shipping $${shipping}${
     shippingDetail ? ` (${escapeHtml(shippingDetail)})` : ""
-  } · <strong>Total $${total}</strong></p>${shippingNote ? `<p style="color:#666">${escapeHtml(shippingNote)}</p>` : ""}`;
+  }${deal > 0 ? ` · ${escapeHtml(bundleDealLine(deal))}` : ""} · <strong>Total ${total}</strong></p>${shippingNote ? `<p style="color:#666">${escapeHtml(shippingNote)}</p>` : ""}`;
   return { text, html, total };
 }
 
@@ -164,10 +170,10 @@ export function buyerDisplay(name: string | null, email: string): string {
 // To the admin: everything needed to act without opening the portal, with
 // Reply-To the buyer so a Gmail reply goes straight to them.
 export function adminNotificationEmail(a: RequestEmailArgs) {
-  const q = quoteLines(a.items);
+  const q = quoteLines(a.items, a.dealOn);
   const who = buyerDisplay(a.buyerName, a.buyerEmail);
   const noun = requestNoun(a.items);
-  const subject = `New ${noun ? `${noun} ` : ""}request ${a.refCode} from ${a.buyerName || a.buyerEmail} — $${q.total}`;
+  const subject = `New ${noun ? `${noun} ` : ""}request ${a.refCode} from ${a.buyerName || a.buyerEmail} — ${q.total}`;
   const what = bundleKindSummary(a.items);
   const held = a.held ?? [];
   const pending = a.pending ?? [];
@@ -265,7 +271,7 @@ export function greetingName(name: string | null): string | null {
 // allows: the form would otherwise send a stranger's words to any address
 // from the shop's own domain. The admin notification keeps both.
 export function buyerConfirmationEmail(a: RequestEmailArgs) {
-  const q = quoteLines(a.items);
+  const q = quoteLines(a.items, a.dealOn);
   const name = greetingName(a.buyerName);
   const hi = name ? `Hi ${name}!` : "Hi!";
   const noun = requestNoun(a.items);

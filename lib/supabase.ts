@@ -237,7 +237,10 @@ export type OrderRequest = {
   items: OrderRequestItem[];
   subtotal: number;
   shipping: number;
-  total: number;
+  // The weekend bundle deal taken off (lib/bundle-deal.ts); 0 when it
+  // didn't apply. Absent until 20261212_bundle_deal.sql is applied.
+  bundle_deal?: number;
+  total: number; // subtotal - bundle_deal + shipping
   status: "new" | "loaded" | "completed" | "dismissed";
   created_at: string;
   updated_at: string;

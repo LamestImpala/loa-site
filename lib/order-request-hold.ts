@@ -3,6 +3,7 @@ import type { DbRecord, Order } from "./supabase.ts";
 import type { OrderRequestBody } from "./order-request.ts";
 import { holdExpiry, sameRequestBuyer } from "./admin/orders.ts";
 import { placeOrder, type OrderTarget } from "./admin/orders-db.ts";
+import { DEAL_CREDIT_NOTE, bundleDealFor } from "./bundle-deal.ts";
 
 // A "Request to buy" puts what it asks for on hold straight away, the same
 // 48-hour hold the sale desk places, so the shop stops offering it and the
@@ -16,7 +17,7 @@ export type RequestHold = {
   records: HeldRecord[]; // every record asked for, as read before the hold
 };
 
-type HeldRecord = OrderTarget & Pick<DbRecord, "kind" | "artist" | "title">;
+type HeldRecord = OrderTarget & Pick<DbRecord, "kind" | "artist" | "title" | "price">;
 
 // The name the desk would use for this buyer, so loading the request and
 // invoicing it continues the same order.
@@ -30,11 +31,16 @@ export async function holdForRequest(
   db: SupabaseClient,
   request: { id: number; recordIds: number[]; visitor: string },
   body: OrderRequestBody,
-  now: number = Date.now()
+  now: number = Date.now(),
+  // The weekend bundle deal was on when the request came in. The order
+  // then starts with the deal as its credit, worked out on the records
+  // this request actually holds, so the Sell card invoices at what the
+  // buyer was shown. It stays editable in Adjust until invoiced.
+  dealOn = false
 ): Promise<RequestHold> {
   const { data: before, error: readError } = await db
     .from("records")
-    .select("id, kind, artist, title, order_id, hold_buyer, buyer_username")
+    .select("id, kind, artist, title, price, order_id, hold_buyer, buyer_username")
     .in("id", request.recordIds);
   if (readError) throw new Error(`Couldn't read the records: ${readError.message}`);
   const records = (before ?? []) as HeldRecord[];
@@ -63,17 +69,19 @@ export async function holdForRequest(
 
   if (heldIds.length > 0) {
     const held = new Set(heldIds);
+    const mine = records.filter((r) => held.has(r.id));
+    const deal = bundleDealFor(
+      mine.map((r) => ({ kind: r.kind, price: Number(r.price) })),
+      dealOn
+    ).amount;
     try {
-      await placeOrder(
-        db,
-        records.filter((r) => held.has(r.id)),
-        buyer,
-        "held",
-        {
-          requestId: request.id,
-          extra: body.channel === "email" ? { buyer_email: body.buyerEmail } : {},
-        }
-      );
+      await placeOrder(db, mine, buyer, "held", {
+        requestId: request.id,
+        extra: {
+          ...(body.channel === "email" ? { buyer_email: body.buyerEmail } : {}),
+          ...(deal > 0 ? { credit: deal, credit_note: DEAL_CREDIT_NOTE } : {}),
+        },
+      });
     } catch (e) {
       // The records are still held; they just have no order card. The
       // hold can be released from the Catalog, or runs out by itself.

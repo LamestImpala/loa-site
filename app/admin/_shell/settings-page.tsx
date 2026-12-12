@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAdmin } from "./admin-provider";
 import { TwoStepSection } from "./two-step";
+import { BundleDealSection } from "./bundle-deal-settings";
 import { buttonClass, inputClass } from "./ui";
 import {
   NOTE_MAX,
@@ -262,6 +263,8 @@ export function SettingsPage() {
           </div>
         </div>
       )}
+
+      <BundleDealSection />
 
       <h2 className="mt-10 text-xl font-medium">Account</h2>
       <p className="mt-1 text-sm text-neutral-400">

@@ -18,7 +18,8 @@ import VisitTracker from "./visit-tracker";
 import ShopNavLinks from "./shop-nav-links";
 import SkipLink from "./skip-link";
 import { ShippingPauseBanner, ShippingPauseProvider } from "./shipping-pause";
-import { getListedItems, getShippingPause } from "./records/data";
+import { BundleDealProvider } from "./bundle-deal";
+import { getBundleDeal, getListedItems, getShippingPause } from "./records/data";
 
 // IM Fell: 17th-century English types, close kin to the Tenniel-era books
 // the Wonderland look borrows from. Roman and italic for display, the
@@ -70,8 +71,9 @@ export async function ShopFrame({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [pause, { items }] = await Promise.all([
+  const [pause, deal, { items }] = await Promise.all([
     getShippingPause(),
+    getBundleDeal(),
     getListedItems(),
   ]);
   // Posters and Equipment leave the nav and the footer while they have
@@ -118,7 +120,9 @@ export async function ShopFrame({
       <ShippingPauseBanner pause={pause} />
 
       <main id="main">
-        <ShippingPauseProvider pause={pause}>{children}</ShippingPauseProvider>
+        <ShippingPauseProvider pause={pause}>
+          <BundleDealProvider deal={deal}>{children}</BundleDealProvider>
+        </ShippingPauseProvider>
       </main>
       <VisitTracker />
 
