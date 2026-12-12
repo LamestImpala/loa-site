@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { fetchBundleDeal, type BundleDeal } from "@/lib/bundle-deal";
 import Link from "next/link";
 import type { DbRecord, RedditPost } from "@/lib/supabase";
 import {
@@ -15,6 +16,7 @@ import {
   postHoldActive,
   offerable,
   redditMarkdown,
+  dealForPost,
   redditStaleMarkdown,
   redditUpdateMarkdown,
   redditWeeklyMarkdown,
@@ -56,6 +58,22 @@ export function RedditPage() {
     () => records.filter((r) => weeklyIds.has(r.id) && !r.sold),
     [records, weeklyIds]
   );
+
+  // The bundle deal set on the Settings page, loaded up front: the copy
+  // buttons can't wait on a network call (Safari drops the clipboard).
+  const [bundleDeal, setBundleDeal] = useState<BundleDeal | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchBundleDeal(supabase)
+      .then((d) => {
+        if (!cancelled) setBundleDeal(d);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase]);
+  const postDeal = dealForPost(bundleDeal);
 
   const [postUrlStatus, setPostUrlStatus] = useState<"idle" | "saved">("idle");
   // Which copy button just fired: "table", "weekly", "update", or
@@ -221,7 +239,8 @@ export function RedditPage() {
       liveCount,
       market,
       { until: holdUntil },
-      tag
+      tag,
+      bundleDeal
     );
     // Earlier copies that never went up (no URL saved) — this copy
     // replaces them, so their holds shouldn't linger.
@@ -290,7 +309,7 @@ export function RedditPage() {
         (p) =>
           [...p.record_ids].sort((a, b) => a - b).join(",") === idsKey
       ) ?? null;
-    const md = redditUpdateMarkdown(posted, parent ?? undefined);
+    const md = redditUpdateMarkdown(posted, parent ?? undefined, { deal: bundleDeal });
     if (await copyText(md, "Copy the post update")) {
       flash("update");
     }
@@ -332,7 +351,7 @@ export function RedditPage() {
   async function copyArchivedUpdateBody(post: RedditPost) {
     const posted = resolvePostedRecords(post.record_ids);
     if (posted.length === 0) return;
-    const md = redditUpdateMarkdown(posted, post);
+    const md = redditUpdateMarkdown(posted, post, { deal: bundleDeal });
     if (await copyText(md, "Copy the update body")) {
       flash(`update-${post.id}`);
     }
@@ -451,6 +470,12 @@ export function RedditPage() {
           <p className="mt-2 text-xs text-amber-400">
             Tip: 10&ndash;20 records works well for a weekly post — you have{" "}
             {saleRecords.length} picked.
+          </p>
+        ) : null}
+        {postDeal ? (
+          <p className="mt-2 text-xs text-emerald-300">
+            Bundle deal set ({postDeal.from} to {postDeal.until}): the weekly
+            post and its title will carry the deal line.
           </p>
         ) : null}
         {holds.length > 0 ? (

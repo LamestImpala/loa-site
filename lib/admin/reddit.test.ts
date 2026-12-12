@@ -7,6 +7,8 @@ import {
   REDDIT_BODY_LIMIT,
   REDDIT_TITLE_LIMIT,
   SHOP_URL,
+  DEAL_LABEL,
+  dealForPost,
   WEEKLY_DROP_COUNT,
   WEEKLY_PICK_COUNT,
   demandRatio,
@@ -460,4 +462,97 @@ test("every shop link in a post carries its tag, and repastes keep it", () => {
   }
   // A post from before tags stays as it was.
   for (const md of bodies(null)) assert.ok(!md.includes("utm_campaign"));
+});
+
+// --- The weekend bundle deal in posts ---
+// NOW is Sunday, September 13 in Phoenix (5 am there).
+
+const weekendDeal = { from: "2026-09-12", until: "2026-09-13" };
+const dealPicks = () => [rec({ id: 1, artist: "Ween", title: "Chocolate And Cheese" })];
+const weeklyWith = (deal?: { from: string; until: string } | null, now = NOW) =>
+  redditWeeklyMarkdown(dealPicks(), 10, {}, { until: iso(now + 7 * DAY), now, timeZone: "UTC" }, undefined, deal);
+const dealLine = (md: string) => lines(md).find((l) => l.startsWith(DEAL_LABEL));
+
+test("weekly post: no deal set reads exactly as before", () => {
+  assert.equal(weeklyWith(null), weeklyWith(undefined));
+  assert.equal(dealLine(weeklyWith(null)), undefined);
+  assert.match(lines(weeklyWith(null))[0], /free shipping on 3\+$/);
+});
+
+test("weekly post: a deal on today goes in the title and under the first line", () => {
+  const md = weeklyWith(weekendDeal);
+  assert.match(lines(md)[0], /free shipping on 3\+, 10% off 4\+ thru 9\/13$/);
+  assert.equal(
+    dealLine(md),
+    "**Bundle deal:** take 10% off when you buy 4 or more records, through Sunday, September 13. Your total on my site shows it, and it comes off your PayPal invoice."
+  );
+  // Order: lead, deal, price hold, table.
+  const l = lines(md);
+  const at = (pred: (s: string) => boolean) => l.findIndex(pred);
+  assert.ok(at((s) => s.includes("picks below")) < at((s) => s.startsWith(DEAL_LABEL)));
+  assert.ok(at((s) => s.startsWith(DEAL_LABEL)) < at((s) => s.startsWith("**Prices held")));
+  assert.ok(at((s) => s.startsWith("**Prices held")) < at((s) => s.startsWith("| Artist")));
+});
+
+test("weekly post: a deal starting within the price hold is announced with its dates", () => {
+  const md = weeklyWith({ from: "2026-09-19", until: "2026-09-20" });
+  assert.match(lines(md)[0], /10% off 4\+ 9\/19 to 9\/20$/);
+  assert.match(dealLine(md)!, /records, from Saturday, September 19 through Sunday, September 20\./);
+  const one = weeklyWith({ from: "2026-09-19", until: "2026-09-19" });
+  assert.match(lines(one)[0], /10% off 4\+ on 9\/19$/);
+  assert.match(dealLine(one)!, /records, on Saturday, September 19\./);
+});
+
+test("weekly post: a deal that is over, or starts after the hold, is left out", () => {
+  assert.equal(dealLine(weeklyWith({ from: "2026-09-01", until: "2026-09-12" })), undefined);
+  assert.equal(dealLine(weeklyWith({ from: "2026-09-21", until: "2026-09-22" })), undefined);
+  // The last day of the hold (Phoenix) still counts.
+  assert.ok(dealLine(weeklyWith({ from: "2026-09-20", until: "2026-09-21" })));
+});
+
+test("dealForPost judges days in Phoenix time", () => {
+  // 11:30 pm Sunday in Phoenix is already Monday in UTC: still the deal's last day.
+  const lateSunday = Date.parse("2026-09-14T06:30:00Z");
+  assert.deepEqual(dealForPost(weekendDeal, lateSunday), weekendDeal);
+  // Half an hour later it's Monday in Phoenix: over.
+  assert.equal(dealForPost(weekendDeal, Date.parse("2026-09-14T07:30:00Z")), null);
+  assert.equal(dealForPost(null, NOW), null);
+});
+
+test("weekly post: the deal never pushes the title past Reddit's limit", () => {
+  const long = (i: number) =>
+    rec({ id: i, artist: `Artist ${i} ${"x".repeat(80)}`, title: "y".repeat(80) });
+  const md = redditWeeklyMarkdown(
+    [long(1), long(2), long(3)],
+    10,
+    {},
+    { until: iso(NOW + 7 * DAY), now: NOW },
+    undefined,
+    weekendDeal
+  );
+  const title = lines(md)[0];
+  assert.ok(title.length <= REDDIT_TITLE_LIMIT, `${title.length}`);
+  assert.match(title, /10% off 4\+/);
+});
+
+test("update body: deal line while on, an ended line once over, nothing if the post never had it", () => {
+  const posted = dealPicks();
+  const withDeal = { hold_until: null, retired_at: null, tag: null, body: weeklyWith(weekendDeal) };
+  const without = { hold_until: null, retired_at: null, tag: null, body: weeklyWith(null) };
+  assert.ok(dealLine(redditUpdateMarkdown(posted, withDeal, { now: NOW, deal: weekendDeal })));
+  const monday = Date.parse("2026-09-14T15:00:00Z");
+  const ended = redditUpdateMarkdown(posted, withDeal, { now: monday, deal: weekendDeal });
+  assert.equal(dealLine(ended), undefined);
+  assert.ok(lines(ended).includes("**The bundle deal has ended.** Free shipping on 3 or more records still applies."));
+  const never = redditUpdateMarkdown(posted, without, { now: monday, deal: null });
+  assert.ok(!never.includes("bundle deal"));
+});
+
+test("deal wording has no long dashes", () => {
+  const all = [
+    weeklyWith(weekendDeal),
+    weeklyWith({ from: "2026-09-19", until: "2026-09-20" }),
+    redditUpdateMarkdown(dealPicks(), { hold_until: null, retired_at: null, tag: null, body: DEAL_LABEL }, { now: NOW + 3 * DAY }),
+  ].join("\n");
+  assert.ok(!/[\u2013\u2014]/.test(all));
 });

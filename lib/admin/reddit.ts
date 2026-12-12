@@ -4,6 +4,8 @@ import { kindOf } from "../items.ts";
 import { cleanDiscogsName, recordPath, splitPressing } from "../record-info.ts";
 import { discColourLines } from "../disc-style.ts";
 import { reserved } from "./records.ts";
+import { DEAL_MIN_RECORDS, DEAL_PERCENT, type BundleDeal } from "../bundle-deal.ts";
+import { todayInPhoenix } from "../shipping-pause.ts";
 import type { MarketMap, MarketStats } from "./market.ts";
 
 // Reddit post bodies for r/VinylCollectors: the full-catalog table, the
@@ -157,6 +159,73 @@ function holdLines(
       ];
 }
 
+// The weekend bundle deal (lib/bundle-deal.ts) in a post. A post carries it
+// when the deal is on the day it's copied, or starts before the post's price
+// hold runs out, so a post copied on Friday can announce Saturday's deal.
+// Deal days are Phoenix days, as the shop judges them. With no deal set,
+// posts read exactly as before.
+export const DEAL_LABEL = "**Bundle deal:**";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function dealForPost(
+  deal: BundleDeal | null | undefined,
+  now: number = Date.now()
+): BundleDeal | null {
+  if (!deal) return null;
+  const today = todayInPhoenix(new Date(now));
+  const lastHoldDay = todayInPhoenix(new Date(now + PRICE_HOLD_DAYS * DAY_MS));
+  return deal.until < today || deal.from > lastHoldDay ? null : deal;
+}
+
+// "Sunday, December 13" and "12/13" for a YYYY-MM-DD day. Noon UTC keeps the
+// date itself whatever zone the admin runs in.
+const dealDayText = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+const dealDayShort = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+
+// When the deal runs, said from the day the post is copied.
+function dealWhen(deal: BundleDeal, now: number, short: boolean) {
+  const fmt = short ? dealDayShort : dealDayText;
+  if (deal.from <= todayInPhoenix(new Date(now))) return `${short ? "thru" : "through"} ${fmt(deal.until)}`;
+  if (deal.from === deal.until) return `on ${fmt(deal.from)}`;
+  return short
+    ? `${fmt(deal.from)} to ${fmt(deal.until)}`
+    : `from ${fmt(deal.from)} through ${fmt(deal.until)}`;
+}
+
+// The title's tail end. Titles can't be edited, so it always carries dates.
+const dealTitleTail = (deal: BundleDeal | null, now: number) =>
+  deal ? `, ${DEAL_PERCENT}% off ${DEAL_MIN_RECORDS}+ ${dealWhen(deal, now, true)}` : "";
+
+// The deal line under the post's first line. A term of sale, not a price
+// drop: no old prices, no cuts. Once the deal is over, an update body of a
+// post that carried it says so instead.
+function dealLines(
+  deal: BundleDeal | null,
+  now: number,
+  postedBody?: string
+): string[] {
+  if (deal) {
+    return [
+      `${DEAL_LABEL} take ${DEAL_PERCENT}% off when you buy ${DEAL_MIN_RECORDS} or more records, ${dealWhen(deal, now, false)}. Your total on my site shows it, and it comes off your PayPal invoice.`,
+      "",
+    ];
+  }
+  if (postedBody?.includes(DEAL_LABEL)) {
+    return [
+      `**The bundle deal has ended.** Free shipping on ${FREE_SHIPPING_MIN} or more records still applies.`,
+      "",
+    ];
+  }
+  return [];
+}
+
 // The first line of each copied post is a ready-made [For Sale] title —
 // paste it into Reddit's title field, then delete it from the body.
 function topCollections(list: DbRecord[], n: number) {
@@ -303,7 +372,12 @@ export const REDDIT_TITLE_LIMIT = 300;
 // the title mention price drops: the owner sees no need to call them out
 // in the post. Post copy is written without long dashes; they read as
 // machine-written to the sub.
-function weeklyTitle(list: DbRecord[], liveCount: number, market: MarketMap) {
+function weeklyTitle(
+  list: DbRecord[],
+  liveCount: number,
+  market: MarketMap,
+  dealTail = ""
+) {
   const headliners = new Map<string, string>();
   for (const r of [...list].sort(
     (a, b) => (market[b.id]?.want ?? 0) - (market[a.id]?.want ?? 0)
@@ -315,7 +389,7 @@ function weeklyTitle(list: DbRecord[], liveCount: number, market: MarketMap) {
     if (headliners.size === 3) break;
   }
   const names = [...headliners.values()];
-  const tail = `from a ${liveCount}-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+`;
+  const tail = `from a ${liveCount}-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+${dealTail}`;
   const build = (n: number) => {
     if (n === 0) return `[For Sale] Weekly picks ${tail}`;
     const more = list.length - n;
@@ -342,18 +416,22 @@ export function redditWeeklyMarkdown(
   liveCount: number,
   market: MarketMap,
   hold?: { until: string; now?: number; timeZone?: string },
-  tag?: PostTag
+  tag?: PostTag,
+  bundleDeal?: BundleDeal | null
 ) {
   const list = [...selected].sort(byArtistTitle);
+  const now = hold?.now ?? Date.now();
+  const deal = dealForPost(bundleDeal, now);
   return [
-    weeklyTitle(list, liveCount, market),
+    weeklyTitle(list, liveCount, market, dealTitleTail(deal, now)),
     "",
     weeklyLead(list.length, liveCount, tag),
     "",
+    ...dealLines(deal, now),
     ...(hold
       ? holdLines(
           { hold_until: hold.until, retired_at: null },
-          hold.now ?? Date.now(),
+          now,
           tag,
           hold.timeZone
         )
@@ -379,16 +457,18 @@ const updateRow = (r: DbRecord, tag: PostTag) =>
 // and says so once it has ended. Its links keep the post's own tag.
 export function redditUpdateMarkdown(
   posted: DbRecord[],
-  post?: PostHold & Pick<RedditPost, "tag">,
-  opts: { now?: number; timeZone?: string } = {}
+  post?: PostHold & Pick<RedditPost, "tag"> & Partial<Pick<RedditPost, "body">>,
+  opts: { now?: number; timeZone?: string; deal?: BundleDeal | null } = {}
 ) {
   const tag = post?.tag;
+  const now = opts.now ?? Date.now();
   const list = [...posted].sort(byArtistTitle);
   const openCount = list.filter((r) => !r.sold).length;
   return [
     `**Weekly update:** ${openCount} of ${list.length} still available. Browse everything at ${shopLink(tag)}`,
     "",
-    ...holdLines(post, opts.now ?? Date.now(), tag, opts.timeZone),
+    ...dealLines(dealForPost(opts.deal, now), now, post?.body),
+    ...holdLines(post, now, tag, opts.timeZone),
     ...REDDIT_TABLE_HEADER,
     ...list.map((r) => updateRow(r, tag)),
     "",

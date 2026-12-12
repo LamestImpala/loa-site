@@ -2,7 +2,7 @@
 
 How the admin builds Reddit sale posts, how a post holds its prices, and how shop visits are recorded, attributed to posts and kept free of the shop's own browsing.
 
-Last checked against the code: 2026-12-12 (main at PR #243)
+Last checked against the code: 2026-12-12 (main at PR #245, plus the bundle-deal line in posts)
 
 ## What the generator does
 
@@ -23,8 +23,9 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 
 ### Weekly post
 
-1. **Title line.** The first line is the title to paste into Reddit's title field: `[For Sale] <headliners> and N more from a <count>-record collection sale. PayPal G&S, free shipping on <FREE_SHIPPING_MIN>+`. Headliners are up to three picks with the highest Discogs want count, one per artist, written `Artist - Title (Series)`. A compilation credited to "Various" never takes a spot. With no headliner the title starts `[For Sale] Weekly picks`. `<count>` is everything for sale on the shop (`forSaleOnShop`), Top Shelf included.
-2. **Lead line** (how many picks are below, how many more are on the site, the shop link), then the **hold line** when the post holds prices. Both sit above the table.
+1. **Title line.** The first line is the title to paste into Reddit's title field: `[For Sale] <headliners> and N more from a <count>-record collection sale. PayPal G&S, free shipping on <FREE_SHIPPING_MIN>+`. Headliners are up to three picks with the highest Discogs want count, one per artist, written `Artist - Title (Series)`. A compilation credited to "Various" never takes a spot. With no headliner the title starts `[For Sale] Weekly picks`. `<count>` is everything for sale on the shop (`forSaleOnShop`), Top Shelf included. When the post carries the bundle deal (below), the title ends `, 10% off 4+ thru 12/13` (or `12/19 to 12/20`, or `on 12/19`, for a deal that starts later). The tail is counted in the 300-character limit.
+2. **Lead line** (how many picks are below, how many more are on the site, the shop link), then the **bundle deal line** when the post carries the deal, then the **hold line** when the post holds prices. All sit above the table.
+   - **Bundle deal:** `dealForPost()` puts the deal in a post when the deal set on the Settings page (`settings.bundle_deal`, see `lib/bundle-deal.ts`) is on the day the post is copied, or starts on or before the last day of the post's price hold. Days are Phoenix days. With no deal, the post is unchanged. The line reads `**Bundle deal:** take 10% off when you buy 4 or more records, through Sunday, December 13. Your total on my site shows it, and it comes off your PayPal invoice.` The Reddit page loads the deal when it opens and notes under the copy buttons when a post will carry it.
 3. **Table:** `| Artist | Title | Price | Grade (M/S) | Color | Pressing |`. Every cell has pipes escaped and whitespace collapsed.
 4. **Footer:** Storage and Photos lines, then Location, Payment and Shipping from `SELLER_INFO` (`lib/records.ts`), then How to buy and Offers.
 
@@ -40,7 +41,7 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 ### Full-list, update and retire bodies
 
 - **Full-list:** title `[For Sale] N vinyl records from a collection sale, audiophile pressings (<three biggest series>), PayPal G&S`. Table `| Artist | Title | Price | Pressing | Media | Sleeve | Notes |` with the whole pressing line. Here the title cell links to the record's photo album (`photos`) when it has one, not to the shop page.
-- **Update:** opens with `**Weekly update:** X of Y still available` and the shop link. A sold row has its artist and title struck through and `**SOLD**` in place of the price.
+- **Update:** opens with `**Weekly update:** X of Y still available` and the shop link. A sold row has its artist and title struck through and `**SOLD**` in place of the price. It repeats the bundle deal line while the deal is still on. Once it is over, a post whose archived body carried the deal gets `**The bundle deal has ended.** Free shipping on 3 or more records still applies.` instead.
 - **Retire:** uses the table shape of the post it replaces (seven columns for a full-list post, the weekly columns otherwise) and says the prices are no longer held when the post had a hold.
 
 ### Where links point, and the campaign tag
@@ -160,6 +161,7 @@ Local development uses the production database, so prefer tests to clicks.
 - **Tracking never shows a shopper an error.** Limits drop hits silently and the route answers 204. The route is the only writer, and the visitor hash lives in a separate counter table that cleans itself.
 - **The hold is stored on the post, not on each record**, so retiring or releasing one post frees all its prices at once.
 - **Old posts are retired with a pointer, not removed**, and the archive keeps every copied body.
+- **The bundle deal is a term of sale in the post, not a price drop.** Listed prices in the table never change for it, and the line never mentions old prices or cuts. A deal title always carries its dates, because a Reddit title cannot be edited.
 - **A weekly post shows only the current price** and its rows link only to the shop; the shop page carries the Discogs link.
 
 ## Open questions
