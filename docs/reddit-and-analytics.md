@@ -1,0 +1,169 @@
+# Reddit posts and visit analytics
+
+How the admin builds Reddit sale posts, how a post holds its prices, and how shop visits are recorded, attributed to posts and kept free of the shop's own browsing.
+
+Last checked against the code: 2026-12-12 (main at PR #243)
+
+## What the generator does
+
+The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, which renders `app/admin/_reddit/reddit-page.tsx`) copies markdown to the clipboard and the owner pastes it. The text comes from pure functions in `lib/admin/reddit.ts`, tested in `lib/admin/reddit.test.ts`.
+
+| Body | Function | What it is |
+|---|---|---|
+| Weekly post | `redditWeeklyMarkdown` | A hand-picked set of records. The only kind that holds prices. |
+| Full-list post | `redditMarkdown` | Every offerable record in one table. No price hold. |
+| Update | `redditUpdateMarkdown` | Body-only refresh of a posted set, sold rows struck through. No title line, because a Reddit title cannot be edited. |
+| Retire | `redditStaleMarkdown` | The old table under a banner that points to the newest post. Copying it stamps `retired_at`. |
+
+- **Picking:** "Pick 20" calls `pickWeekly()`: up to 10 records with the largest recent price drops (`prev_price` above `price`, `updated_at` within 14 days), then the rest by Discogs want / have ratio from the latest market snapshot, fewer copies for sale breaking ties, up to 20 in all. Records in the last posted set are used only after fresh ones run out. Picks can be changed with the Catalog's "Sel" column and live in page state until a post is copied.
+- **Archive:** every copy of a full, weekly or update body inserts a `reddit_posts` row: `kind` (`full`, `weekly`, `update`), `parent_id` (updates hang off their post), `title`, `body` (the exact markdown), `record_ids`, `reddit_url` (pasted in after posting), `retired_at`, `hold_until`, `tag`, `created_at`. The clipboard write happens before the save, because Safari drops the clipboard permission when the click has to wait on a network call.
+- **Settings rows:** `settings.reddit_post_records` holds the ids and time of the last weekly copy (used by "Copy post update" and by the picker). `settings.reddit_post_url` is the active post's URL, kept in step when the URL is saved on the newest archived post.
+
+## Post format as built
+
+### Weekly post
+
+1. **Title line.** The first line is the title to paste into Reddit's title field: `[For Sale] <headliners> and N more from a <count>-record collection sale. PayPal G&S, free shipping on <FREE_SHIPPING_MIN>+`. Headliners are up to three picks with the highest Discogs want count, one per artist, written `Artist - Title (Series)`. A compilation credited to "Various" never takes a spot. With no headliner the title starts `[For Sale] Weekly picks`. `<count>` is everything for sale on the shop (`forSaleOnShop`), Top Shelf included.
+2. **Lead line** (how many picks are below, how many more are on the site, the shop link), then the **hold line** when the post holds prices. Both sit above the table.
+3. **Table:** `| Artist | Title | Price | Grade (M/S) | Color | Pressing |`. Every cell has pipes escaped and whitespace collapsed.
+4. **Footer:** Storage and Photos lines, then Location, Payment and Shipping from `SELLER_INFO` (`lib/records.ts`), then How to buy and Offers.
+
+| Column | Content |
+|---|---|
+| Artist | The name as a collector would write it: Discogs numbering such as `(19)` and a leading `Various,` are removed. Rows sort by the shown name, then title. |
+| Title | A link to the record's own shop page. It is the row's only link. Square brackets are escaped. A record hidden since posting gets plain text. |
+| Price | `$<price>`, the current list price. An old price is never shown. |
+| Grade (M/S) | Media grade, slash, sleeve grade. |
+| Color | Discogs' wording per disc from `disc_formats`, joined with ` / `; the owner's `disc_colors` wins. `Black` when the release was fetched and names no colour. Blank when not fetched yet. |
+| Pressing | Label and catalog number as plain text, then the year. "Not On Label" becomes the catalog number, `Self-released` or `No label`. |
+
+### Full-list, update and retire bodies
+
+- **Full-list:** title `[For Sale] N vinyl records from a collection sale, audiophile pressings (<three biggest series>), PayPal G&S`. Table `| Artist | Title | Price | Pressing | Media | Sleeve | Notes |` with the whole pressing line. Here the title cell links to the record's photo album (`photos`) when it has one, not to the shop page.
+- **Update:** opens with `**Weekly update:** X of Y still available` and the shop link. A sold row has its artist and title struck through and `**SOLD**` in place of the price.
+- **Retire:** uses the table shape of the post it replaces (seven columns for a full-list post, the weekly columns otherwise) and says the prices are no longer held when the post had a hold.
+
+### Where links point, and the campaign tag
+
+- In a weekly post every link goes to the shop (a test checks that none points at Discogs). Record titles link to `https://curiouserrecords.com/r/<id>-<slug>`; the other links go to the shop home page.
+- Every shop link carries `utm_source=reddit`. When the post has a tag it also carries `utm_campaign=<tag>`.
+- `newPostTag()` builds the tag when a full or weekly post is copied: the local month and day plus four random characters, for example `1206-k3f9`. It is stored in `reddit_posts.tag` (unique, `^[a-z0-9-]{1,40}$`, migration `20261206_reddit_post_tags.sql`).
+- An update or retire body reuses its post's tag in the links. The update's own archive row has no tag. Posts copied before tags existed have none, and their links carry only `utm_source`.
+
+### Wording rules enforced by tests
+
+- No long dashes in any body, and the Storage and Photos lines appear in every body. Full-list, weekly and update bodies never mention Top Shelf.
+- A weekly post never says "price drop" and never shows a struck-through old price, even when its picks include recent drops.
+- A weekly post has no `discogs.com` link, and every link has `utm_source=reddit`.
+- Every shop link carries the post's tag; a post with no tag has no `utm_campaign`.
+
+### What is left out, and length limits
+
+- **Left out:** `offerable()` decides what a post may list: `kind` is `record` (no posters or equipment), listed, not sold, not held for a buyer or on a live invoice, and not Top Shelf. "Copy weekly post" drops picks that stopped being offerable and says how many.
+- **Title limit:** `REDDIT_TITLE_LIMIT` is 300 characters. The title drops headliners one at a time until it fits.
+- **Body limit:** `REDDIT_BODY_LIMIT` is 40,000 characters. The page shows an error when a copied weekly or full-list body is longer. It does not trim; the list has to be shortened by hand.
+
+## Price hold
+
+- **How:** copying a weekly post saves `hold_until` on its `reddit_posts` row (migration `20261118_reddit_post_price_hold.sql`). The hold covers the row's `record_ids`. There is no per-record column.
+- **How long:** `PRICE_HOLD_DAYS` is 7. `holdEnd()` returns 23:59:59 seven days after the copy, in the local time of the browser that copied it. The post names that date and says prices may change after it.
+- **Active when** `hold_until` is in the future and `retired_at` is null (`postHoldActive`). When two posts hold the same record the later date wins (`heldPrices`).
+- **It ends** on its date, when the retire body is copied, when "Release price hold" is confirmed (sets `hold_until` to now), or when a newer weekly copy replaces earlier weekly copies that never had a URL saved.
+- **If the archive insert fails** there is no hold, and the page says so.
+
+Who respects it:
+
+| Writer | Behaviour |
+|---|---|
+| Daily price run | Reads posts with `hold_until` ahead, builds the held ids with `postHeldIds()` and skips them: no raise, no climb step, nothing queued. The market snapshot is still saved. See `docs/pricing-and-discogs.md`. |
+| Pricing page | `approvalBlock()` refuses to approve a proposal on a held record. Rejecting still works. |
+| Catalog price field | `savePrice` refuses a different price and points to the Reddit page. |
+
+What is exempt:
+
+- Full-list posts and update rows carry no hold, and every record outside a holding post can be repriced freely.
+- A price agreed for one sale (`negotiated_price`) is a separate column and is not blocked.
+- Nothing in the database enforces the hold. SQL, or a new code path that writes `records.price`, has to check `reddit_posts` itself.
+
+## Visit tracking
+
+`/api/track` saves each shop page load (`shop_visits`) and each click (`record_events`).
+
+**In the browser** (`app/(shop)/records/shop-ui.tsx`, `app/(shop)/visit-tracker.tsx`):
+
+- The session is a random UUID kept in `localStorage` as `cr_session_id`. There is no account and no tracking cookie.
+- A page load sends `{ event: "visit", session_id, path, record_id, referrer_host, campaign }`. `path` is stored under the `/records` namespace on every host. Each path is sent once per page load. Review pages are not tracked, and the tracker is mounted by the shop layout only.
+- Only the landing page of a page load carries `referrer_host` and `campaign`. `landingReferrer()` stores `reddit.com` when the URL has `utm_source=reddit` (the Reddit app and many browsers send no referrer), otherwise the referring host unless it is the shop itself. `landingCampaign()` reads `utm_campaign` only beside a source tag the shop writes, so other people's campaign names are never stored.
+- A click sends `{ record_id, event, session_id }` where `event` is `photo_open`, `discogs_click`, `bundle_add` or `buy_request`. Repeats within a page load are suppressed, except `buy_request`. Hits go by `navigator.sendBeacon`, with a `fetch` keepalive fallback.
+
+**On the server** (`app/api/track/route.ts`, `lib/track.ts`, `lib/track-db.ts`):
+
+- `parseTrackBody()` checks the shape. Anything else is answered 400 and never reaches the database. A well-formed hit is always answered 204, saved or not, and the save runs after the response.
+- One visitor may log 120 hits per 10 minutes, clicks and page loads together (`TRACK_PER_VISITOR`). Hits past that are dropped silently.
+- The route writes with the service role. The public key cannot insert into either table (migration `20261124_tracking_writes.sql`), and only the admin can read them.
+- A database backstop drops rows past a shop-wide total of 2,000 page loads and 1,000 clicks per trailing hour, and sets `created_at` itself.
+- A visit that lands through a tagged link stores the tag in `shop_visits.campaign`.
+
+**Privacy measures in the code:**
+
+- Tracking rows hold no IP address and no visitor hash. The referrer is stored as a host name, never a full URL.
+- The rate limiter keys on an HMAC-SHA256 of the caller's address bucket (a whole IPv4 address, or the /64 of an IPv6 one) made with a server-side secret. It is kept only in `rate_hits`, which is server-only and deletes finished windows (`lib/rate-limit.ts`).
+
+**Expiry:** `expireTracking()` deletes clicks and page loads older than 365 days (`TRACK_KEEP_DAYS`). It runs first inside the daily job `/api/review-requests` (`0 17 * * *` UTC in `vercel.json`), independent of that job's other work. `?dry=1` only counts.
+
+**Admin reads:** the admin loads the last 60 days of both tables. "Interest by day" on Today (`lib/admin/interest.ts`) counts distinct sessions per local day and the top referrer. The `record_interest` view gives per-record totals. `lib/admin/stats.ts` builds the sales tiles on the same page and reads no tracking data.
+
+## Not counting the shop's own visits
+
+To keep your own visits out, open https://curiouserrecords.com/api/count-me?set=off once in each browser you use, phones included. Private windows are always counted.
+
+- The route (`app/api/count-me/route.ts`) sets the cookie `cr_no_track=1` for 400 days, `Path=/`, `SameSite=Lax`, readable by scripts on purpose. `?set=on` clears it. With no parameter the page only says which state the browser is in. There is no sign-in, because it changes nothing but the caller's own cookie.
+- The shop tracker and Vercel Analytics both respect it through `notCounted()` in `lib/no-track.ts`. A hit that still arrives with the cookie is dropped by `/api/track`.
+- **Host:** the cookie must be set on the shop's own domain. Opening the admin is not enough: it lives on another domain, and browsers keep each domain's storage apart. A cookie set by the server also outlasts Safari's seven-day limit on storage set by scripts.
+- **Older flag:** `localStorage` key `cr_no_track`. The admin still sets it on its own host, which keeps the owner's visits to that host out of Vercel Analytics. `notCounted()` accepts either. The count-me page gives a browser that only has the flag the cookie, and `?set=on` removes the flag.
+- The link is shown under the per-post report (`DONT_COUNT_URL`).
+
+## The per-post visitor report
+
+"What each post brought" on `/admin/reddit` (`app/admin/_reddit/post-report.tsx`) counts visitors, records opened, bundle adds and buy requests per post. The logic is `redditReport()` in `lib/admin/reddit-report.ts`, a pure function over the posts and the last 60 days (`REPORT_DAYS`) of visits and clicks.
+
+- **Rows:** one per whole post (`parent_id` null). Updates share their post's tag, so they count for it.
+- **Tagged visits** go to the post with that `campaign`. A tag no post has is never matched.
+- **Posts from before tags are matched by date:** an untagged Reddit visit (referrer `reddit.com`, a subdomain of it, or the Android app's id) goes to the newest untagged post that was up at the time, at most 30 days old (`DATE_MATCH_DAYS`). Untagged copies of the same kind made within a day of each other count as one post. These rows are starred as a rough count.
+- **Credit:** what a session does counts for the post it last landed from, for 7 days after landing (`CREDIT_DAYS`).
+- **Columns:** Visitors (distinct sessions that landed), Opened a record (a record page load, a photo opened or a Discogs click), Added to bundle, Asked to buy. A row expands to the records opened, marked when a record was not in the post.
+- A copy nobody came from is hidden, except the newest post and any with a saved URL, so a zero there is a real zero. Reddit visitors that match no post are reported as one extra number.
+- Someone who messages on Reddit without opening the shop is not counted.
+
+## Vercel Analytics components
+
+- `app/analytics.tsx` wraps `<Analytics>` from `@vercel/analytics/next` with a `beforeSend` hook. It drops the event when `notCounted()` is true. Otherwise it rewrites the URL with `shopNamespacedUrl()` (`lib/hosts.ts`), so shop pages report under `/records/...` and can be told apart from the other site in the same Vercel project.
+- It is mounted in `app/layout.tsx` and `app/global-not-found.tsx`, next to `<SpeedInsights />` from `@vercel/speed-insights/next`, which has no filter.
+- Vercel Analytics is separate from `shop_visits` and `record_events`. The per-post report and "Interest by day" use only the shop's own tables.
+
+## How to test without creating real rows
+
+Local development uses the production database, so prefer tests to clicks.
+
+- **Run the unit tests** (`npm test`). Post text and holds: `lib/admin/reddit.test.ts`. Report: `lib/admin/reddit-report.test.ts`. Hit shapes and landing tags: `lib/track.test.ts`. Saving, limits and expiry against a fake client: `lib/track-db.test.ts`. Opt-out: `lib/no-track.test.ts`. Run-side hold: `scripts/price-run.test.mjs`.
+- **Generators are pure.** Build records with `rec()` from `lib/admin/fixtures.ts` and pass a fixed `now`, `timeZone` and `random`.
+- **`/api/track` locally:** the save needs `SUPABASE_SERVICE_ROLE_KEY`. Without it the route still answers 204 and nothing is saved. With it, local browsing writes real rows, so first open `/api/count-me?set=off` on the local shop host (the cookie is per host). A malformed body is answered 400 before any database call.
+- **Do not click on `/admin/reddit` locally.** "Copy weekly post" inserts an archive row, starts a real price hold and overwrites `settings.reddit_post_records`. The other copy buttons, the URL boxes and "Release price hold" write too. Loading the page and reading the report only reads.
+- **Expiry:** `?dry=1` counts without deleting, but it is still a production job route. Ask the owner first.
+- There are no tests under `app/`, so the admin page's write path (archive, hold, release) is covered only through the pure functions it calls.
+
+## Decisions
+
+- **Links carry their own source and campaign** because the Reddit app and many browsers send no referrer. A campaign is read only beside the shop's own source tag, so nothing a third party puts in a URL is stored.
+- **The tag is made in the browser before the save**, since it has to be in the links before the row exists. It cannot be the row id.
+- **The opt-out is a server-set cookie on the shop host**, because a flag set on the admin's host can never be read by the shop.
+- **Tracking never shows a shopper an error.** Limits drop hits silently and the route answers 204. The route is the only writer, and the visitor hash lives in a separate counter table that cleans itself.
+- **The hold is stored on the post, not on each record**, so retiring or releasing one post frees all its prices at once.
+- **Old posts are retired with a pointer, not removed**, and the archive keeps every copied body.
+- **A weekly post shows only the current price** and its rows link only to the shop; the shop page carries the Discogs link.
+
+## Open questions
+
+1. **Base tables are not in the migrations folder.** `reddit_posts`, `settings`, `record_events` and the `record_interest` view have no create statement under `supabase/migrations/`; only later changes are there. Column lists here come from the types in `lib/supabase.ts`. Constraints and policies on those tables cannot be confirmed from the repo.
+2. **Speed Insights and the opt-out.** The opt-out covers the shop tracker and Vercel Analytics. `<SpeedInsights />` is mounted with no filter, so an opted-out browser still reports to it. Nothing records whether that is intended.
+3. **Checking the admin write path end to end.** Copying a post, starting a hold and releasing it are untested in code and cannot be clicked locally without changing production. How that path should be verified after a change is not settled.
