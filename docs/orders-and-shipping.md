@@ -2,7 +2,7 @@
 
 How a sale is stored and moved from request to delivery: the order model, PayPal, shipping prices, the ship day runbook, labels, delivery tracking and review requests.
 
-Last checked against the code: 2026-12-12 (main at PR #243)
+Last checked against the code: 2026-12-12 (branch claude/bundle-deal)
 
 Screens are described in `docs/admin.md`. The request form and mail are in `docs/email.md`. Local development writes to the production database: check the write paths below with unit tests, not by clicking.
 
@@ -210,6 +210,16 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - While active the shop shows a banner, the request dialog repeats it, the buyer confirmation email carries it, and thank-you notes name the ship day.
 - Dates are judged in the shop's time zone. The notice shows from the moment it is saved and switches itself off the day after the last day away.
 
+## Weekend bundle deal
+
+- 10% off an order of 4 or more records, during a window of days set on Settings (first day, last day). Stored as JSON text in `settings.bundle_deal`; empty means off (`lib/bundle-deal.ts`, `supabase/migrations/20261212_bundle_deal.sql`).
+- Only records count toward the 4 and only records are discounted; Top Shelf records are records like any other. Posters and equipment neither count nor get it. Listed prices never change: the deal is one amount off the order.
+- Days are judged in Phoenix time. The deal runs from the start of the first day to the end of the last day, and a request that arrives by then keeps it even if the invoice goes out later.
+- While it is on, the bundle bar and the buy sheet show the deal line ("Bundle deal: 10% off 4+ records, -$X") and the lower total, and nudge toward the fourth record. The Reddit DM, the mail fallback and both request emails carry the same line between Shipping and Total. `lib/order-parse.ts` skips that line like the totals.
+- `validate_order_request` works the deal out again from the setting and saves it as `order_requests.bundle_deal`, with `total = subtotal - bundle_deal + shipping`. The rule is in two places (the SQL and `bundleDealFor()`); change both.
+- The request's hold (`holdForRequest`) opens the order with the deal as its credit and the note "Weekend bundle deal: 10% off 4 or more records", worked out on the records that request actually holds. If another buyer has one of the four, the order holds fewer than 4 and gets no credit. The credit stays editable in Adjust until invoiced; the invoice carries it like any credit.
+- The admin's own totals (sale desk, Catalog picks, invoice route) never apply the deal by themselves; they see it only as the order's credit.
+
 ## Decisions
 
 - **One order per sale, read from the order.** Before the orders table, two sales to one buyer merged and a typo split one.
@@ -221,6 +231,7 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **Delivery status comes from Shippo, once a day.** Shipping Center labels do not register as PayPal trackers.
 - **The review ask is timed from delivery,** so records have had time to be played, with a drop-off fallback.
 - **A shop request holds at once, first come first served.** Later buyers can still ask and are told the item is pending.
+- **The bundle deal is a saved amount off the request, not a price change.** The buyer sees the deal total before sending, so the saved request has to match it: the trigger works it out from the same setting, and the order starts with it as its credit so a one-click invoice charges what the buyer was shown.
 
 ## Open questions
 

@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import {
-  FREE_SHIPPING_MIN,
   SELLER_INFO,
   bundleBreakdown,
   makeRefCode,
@@ -30,6 +29,13 @@ import { notCounted } from "@/lib/no-track";
 import { landingCampaign, landingReferrer } from "@/lib/track";
 import { shippingPauseSentence, shippingPauseShort } from "@/lib/shipping-pause";
 import { useShippingPause } from "../shipping-pause";
+import { useBundleDealOn } from "../bundle-deal";
+import {
+  bundleBarNote,
+  bundleDealLine,
+  bundleDealNudge,
+  formatDollars,
+} from "@/lib/bundle-deal";
 import { withFigures } from "./figures";
 
 // ── Interest tracking ────────────────────────────────────────────────────
@@ -341,18 +347,18 @@ export function BundleBar({
   onRequest: () => void;
   onClear: () => void;
 }) {
+  const dealOn = useBundleDealOn();
   if (records.length === 0) return null;
-  const subtotal = records.reduce((s, r) => s + r.price, 0);
-  const quote = shippingFor(records);
-  const shipping = quote.shipping;
+  const b = bundleBreakdown(records, 0, dealOn);
   return (
     <div className="shop-bundle-bar" role="region" aria-label="Your bundle">
       <div className="shop-shell shop-bundle-inner">
         <span className="shop-bundle-summary" aria-live="polite">
-          {bundleKindSummary(records)} · ${subtotal}
-          {shippingPhrase(quote)} <strong>= ${subtotal + shipping}</strong>
+          {bundleKindSummary(records)} · ${b.subtotal}
+          {shippingPhrase(b.shippingQuote)}
+          {dealPhrase(b.deal)} <strong>= {formatDollars(b.total)}</strong>
         </span>
-        <span className="shop-bundle-shipnote">{bundleShipNote(quote)}</span>
+        <span className="shop-bundle-shipnote">{bundleBarNote(b.shippingQuote, dealOn)}</span>
         <button type="button" className="btn btn-primary" onClick={onRequest}>
           Request bundle ({records.length})
         </button>
@@ -371,22 +377,10 @@ function shippingPhrase(q: ShippingQuote): string {
   return q.gearQuoted ? " + shipping quoted later" : " + free shipping";
 }
 
-// The nudge under the bundle total: records keep the "add N more" line;
-// posters and equipment say how they ship.
-function bundleShipNote(q: ShippingQuote): string {
-  const parts: string[] = [];
-  const n = q.counts.record;
-  if (n > 0) {
-    parts.push(
-      n >= FREE_SHIPPING_MIN
-        ? "Records ship free"
-        : `Add ${FREE_SHIPPING_MIN - n} more record${FREE_SHIPPING_MIN - n === 1 ? "" : "s"} for free record shipping`
-    );
-  }
-  if (q.counts.poster > 0) parts.push(`$${q.posters} tube covers every poster`);
-  if (q.counts.gear > 0) parts.push("Equipment shipping quoted after you request");
-  if (parts.length === 1 && n > 0 && n >= FREE_SHIPPING_MIN) return "Free shipping unlocked";
-  return parts.join(" · ");
+// ", -$12 bundle deal" after the shipping phrase, when the deal applies.
+// A plain hyphen for the minus: no long dashes in buyer text.
+function dealPhrase(deal: number): string {
+  return deal > 0 ? `, -${formatDollars(deal)} bundle deal` : "";
 }
 
 // ── Request to buy ───────────────────────────────────────────────────────
@@ -423,19 +417,22 @@ function singleRequestMessage(
 function combinedRequestMessage(
   list: DbRecord[],
   hasPost: boolean,
-  refCode: string
+  refCode: string,
+  dealOn: boolean
 ) {
   const allRecords = list.every((r) => kindOf(r) === "record");
   const subject = allRecords
     ? `Record purchase: ${list.length} records from your list`
     : `Purchase request: ${bundleKindSummary(list)} from your list`;
-  const { lines, subtotal, shipping, shippingDetail, shippingNote, total } = bundleBreakdown(list);
+  const { lines, subtotal, shipping, shippingDetail, shippingNote, deal, total } =
+    bundleBreakdown(list, 0, dealOn);
   const commentLine = hasPost
     ? "\nI'll also comment on your Reddit post to confirm I sent this DM.\n"
     : "";
+  const dealLine = deal > 0 ? `${bundleDealLine(deal)}\n` : "";
   const message = `Hi! I am interested in purchasing these ${allRecords ? "titles" : "items"} from you:\n\n${lines.join(
     "\n"
-  )}\n\nSubtotal: $${subtotal}\nShipping: $${shipping}${shippingDetail ? ` (${shippingDetail})` : ""}\n${shippingNote ? `${shippingNote}\n` : ""}Total: $${total}\nRef: ${refCode}\n${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
+  )}\n\nSubtotal: $${subtotal}\nShipping: $${shipping}${shippingDetail ? ` (${shippingDetail})` : ""}\n${shippingNote ? `${shippingNote}\n` : ""}${dealLine}Total: ${formatDollars(total)}\nRef: ${refCode}\n${commentLine}\n(Found on https://curiouserrecords.com)\n\n`;
   return { subject, message };
 }
 
@@ -484,10 +481,11 @@ function persistOrderRequest(
 
 // Fallback when the request endpoint is down: a plain email to the shop
 // with the same list, which still reaches the admin's inbox.
-function mailtoFallback(list: DbRecord[]) {
-  const { lines, total } = bundleBreakdown(list);
+function mailtoFallback(list: DbRecord[], dealOn: boolean) {
+  const { lines, deal, total } = bundleBreakdown(list, 0, dealOn);
   const subject = `${list.length === 1 ? KIND_LABELS[kindOf(list[0])] : "Purchase"} request: ${list.length === 1 ? itemName(list[0].artist, list[0].title) : bundleKindSummary(list)}`;
-  const body = `Hi! I'd like to buy:\n\n${lines.join("\n")}\n\nTotal: $${total}\n\n(Found on https://curiouserrecords.com)\n`;
+  const dealLine = deal > 0 ? `${bundleDealLine(deal)}\n` : "";
+  const body = `Hi! I'd like to buy:\n\n${lines.join("\n")}\n\n${dealLine}Total: ${formatDollars(total)}\n\n(Found on https://curiouserrecords.com)\n`;
   return `mailto:${SELLER_INFO.contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -539,7 +537,9 @@ export function BuyDialog({
 
   const items = sheet?.kind === "single" ? [sheet.record] : bundleRecords;
   const ref = useModal(!!sheet && items.length > 0);
-  const quote = bundleBreakdown(items);
+  // The deal only ever applies to a bundle: a single record can't reach 4.
+  const dealOn = useBundleDealOn() && sheet?.kind === "bundle";
+  const quote = bundleBreakdown(items, 0, dealOn);
   const hasPost = Boolean(redditPostUrl);
   const pause = useShippingPause();
   // Pending sale: someone else asked first. The request still goes through,
@@ -575,7 +575,7 @@ export function BuyDialog({
     const { subject, message } =
       list.length === 1
         ? singleRequestMessage(list[0], hasPost, refCode, isOnHold(list[0]))
-        : combinedRequestMessage(list, hasPost, refCode);
+        : combinedRequestMessage(list, hasPost, refCode, dealOn);
     // Insert before window.open but without awaiting — popup blockers only
     // tolerate window.open inside the click gesture.
     persistOrderRequest(
@@ -724,12 +724,18 @@ export function BuyDialog({
           <div className="shop-dialog-total">
             <span>
               ${quote.subtotal}
-              {shippingPhrase(shippingFor(items))}
+              {shippingPhrase(quote.shippingQuote)}
+              {dealPhrase(quote.deal)}
             </span>
-            <strong>= ${quote.total}</strong>
+            <strong>= {formatDollars(quote.total)}</strong>
           </div>
           {quote.shippingNote ? (
             <p className="shop-dialog-hint">{quote.shippingNote}</p>
+          ) : null}
+          {quote.deal > 0 ? (
+            <p className="shop-dialog-hint shop-dialog-hint-deal">{bundleDealLine(quote.deal)}</p>
+          ) : quote.dealShort > 0 && quote.shippingQuote.counts.record > 0 ? (
+            <p className="shop-dialog-hint">{bundleDealNudge(quote.dealShort)}</p>
           ) : null}
           {pause ? (
             <p className="shop-dialog-hint shop-dialog-hint-pause">
@@ -879,7 +885,7 @@ export function BuyDialog({
                   {emailStatus.kind === "error" ? (
                     <p className="shop-dialog-error" role="alert">
                       {emailStatus.message.replace(/[.!?]?$/, ".")}{" "}
-                      <a href={mailtoFallback(items)}>
+                      <a href={mailtoFallback(items, dealOn)}>
                         Email the list instead ↗
                       </a>
                     </p>

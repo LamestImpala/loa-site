@@ -18,6 +18,7 @@ import {
   shippingFor,
   shippingNote,
 } from "./items.ts";
+import { bundleDealFor } from "./bundle-deal.ts";
 
 // A–Z browser shared by /records and /admin
 export const LETTERS = ["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
@@ -56,8 +57,11 @@ export type BundleItem = {
 // (validate_order_request) recomputes shipping with the same per-kind
 // rules as shippingFor — a rate change must touch both. A negotiated
 // line shows the listed price beside it; a credit comes off the subtotal
-// (never more than the subtotal — that's the PayPal cap too).
-export function bundleBreakdown(items: BundleItem[], credit = 0) {
+// (never more than the subtotal — that's the PayPal cap too). `dealOn`
+// says the weekend bundle deal (lib/bundle-deal.ts) is on: the shop passes
+// it, so its totals match what the trigger saves; the admin leaves it off
+// and carries the deal as a credit instead.
+export function bundleBreakdown(items: BundleItem[], credit = 0, dealOn = false) {
   const sorted = items
     .map((item, i) => ({ item, i }))
     .sort((a, b) => KIND_ORDER[kindOf(a.item)] - KIND_ORDER[kindOf(b.item)] || a.i - b.i)
@@ -69,7 +73,8 @@ export function bundleBreakdown(items: BundleItem[], credit = 0) {
     }`;
   });
   const subtotal = sorted.reduce((s, r) => s + r.price, 0);
-  const applied = Math.min(Math.max(0, credit), subtotal);
+  const deal = bundleDealFor(sorted, dealOn);
+  const applied = Math.min(Math.max(0, credit), subtotal - deal.amount);
   const quote = shippingFor(sorted);
   const parcels = Math.ceil(quote.counts.record / RECORDS_PER_PARCEL);
   return {
@@ -77,13 +82,16 @@ export function bundleBreakdown(items: BundleItem[], credit = 0) {
     lines,
     subtotal,
     credit: applied,
+    deal: deal.amount, // bundle deal off, 0 when it doesn't apply
+    dealShort: dealOn ? deal.short : 0, // records still to add for the deal
     parcels,
     shipping: quote.shipping,
     shippingQuote: quote,
     shippingDetail: shippingDetail(quote),
     shippingNote: shippingNote(quote),
     gearQuoted: quote.gearQuoted,
-    total: subtotal - applied + quote.shipping,
+    // in cents, so a 10% deal never leaves a float tail on the total
+    total: Math.round((subtotal - deal.amount - applied + quote.shipping) * 100) / 100,
   };
 }
 

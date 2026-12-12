@@ -3,6 +3,7 @@ import { createServerSupabase, type DbRecord, type ItemKind, type Track } from "
 import { toReviewQuotes, toReviewSummary } from "@/lib/review";
 import { isRecord, kindOf } from "@/lib/items";
 import { fetchShippingPause } from "@/lib/shipping-pause";
+import { fetchBundleDeal } from "@/lib/bundle-deal";
 import { discStyle, type DiscFormat, type DiscStyle } from "@/lib/disc-style";
 import { discCount } from "@/lib/disc-count";
 
@@ -160,6 +161,10 @@ export const getRedditPostUrl = cache(async () => {
 // The away notice (settings.shipping_pause), null unless a window is set
 // and still open. The layout shows it; BuyDialog reads it via context.
 export const getShippingPause = cache(() => fetchShippingPause(createServerSupabase()));
+
+// The weekend bundle deal (settings.bundle_deal), null unless one is set
+// and not yet over. The browser decides whether it is on today.
+export const getBundleDeal = cache(() => fetchBundleDeal(createServerSupabase()));
 
 // Seller track record from the shop_stats() function (anon can't see sold
 // rows, which are unlisted once they ship). Null when unavailable — the

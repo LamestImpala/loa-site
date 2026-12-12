@@ -63,7 +63,7 @@ const PRICED_LINE = new RegExp(
 // anything that doesn't resemble inventory to "unmatched".
 const BARE_LINE = new RegExp(`^\\s*${INDEX}?(.+?)${SEP}(.+?)\\s*$`, "i");
 
-const SKIP_LINE = /^\s*(subtotal|shipping|equipment shipping|total)\b\s*[:(]/i;
+const SKIP_LINE = /^\s*(subtotal|shipping|equipment shipping|bundle deal|total)\b\s*[:(]/i;
 
 function looksLikeItem(line: string) {
   return new RegExp(SEP).test(line) && line.trim().split(/\s+/).length >= 2;

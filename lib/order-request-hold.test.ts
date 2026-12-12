@@ -7,6 +7,7 @@ import { HOLD_HOURS } from "./admin/orders.ts";
 import { INVOICE_HOLD_UNTIL } from "./admin/records.ts";
 import type { OrderRequestBody } from "./order-request.ts";
 import { holdForRequest } from "./order-request-hold.ts";
+import { DEAL_CREDIT_NOTE } from "./bundle-deal.ts";
 
 const NOW = Date.parse("2026-12-07T12:00:00Z");
 const hours = (h: number) => new Date(NOW + h * 3600_000).toISOString();
@@ -114,4 +115,40 @@ test("the hold stands when its order can't be saved", async () => {
   const h = await holdForRequest(client, req(9, [1]), email("a@x.com"), NOW);
   assert.deepEqual(h.heldIds, [1]);
   assert.equal(db.tables.records[0].hold_buyer, "a@x.com");
+});
+
+test("bundle deal: a request of 4 records under the deal opens its order with the 10% as a credit", async () => {
+  const { client, db } = shop([
+    rec({ id: 1, listed: true, price: 30 }),
+    rec({ id: 2, listed: true, price: 30, top_shelf: true }),
+    rec({ id: 3, listed: true, price: 25 }),
+    rec({ id: 4, listed: true, price: 22 }),
+    rec({ id: 5, listed: true, price: 40, kind: "poster", sleeve: "", condition: "Excellent" }),
+  ]);
+  await holdForRequest(client, req(9, [1, 2, 3, 4, 5]), email("a@x.com", "Amy"), NOW, true);
+  const o = db.tables.orders[0];
+  assert.equal(o.credit, 10.7, "10% of the four records, not the poster");
+  assert.equal(o.credit_note, DEAL_CREDIT_NOTE);
+  assert.equal(o.buyer_email, "a@x.com");
+  assert.deepEqual(
+    db.tables.records.map((r) => r.price),
+    [30, 30, 25, 22, 40],
+    "listed prices never change"
+  );
+});
+
+test("bundle deal: no credit when the deal is off, or fewer than 4 records are held", async () => {
+  const four = () => [1, 2, 3, 4].map((id) => rec({ id, listed: true, price: 20 }));
+  const off = shop(four());
+  await holdForRequest(off.client, req(9, [1, 2, 3, 4]), reddit("cal"), NOW, false);
+  assert.equal(off.db.tables.orders[0].credit ?? 0, 0);
+
+  // One of the four is someone else's: this order holds 3, so no deal.
+  const records = four();
+  records[3] = rec({ id: 4, listed: true, price: 20, hold_buyer: "bob", hold_until: hours(5) });
+  const short = shop(records);
+  const h = await holdForRequest(short.client, req(9, [1, 2, 3, 4]), reddit("cal"), NOW, true);
+  assert.deepEqual([h.heldIds, h.pendingIds], [[1, 2, 3], [4]]);
+  assert.equal(short.db.tables.orders[0].credit ?? 0, 0);
+  assert.equal(short.db.tables.orders[0].credit_note ?? "", "");
 });

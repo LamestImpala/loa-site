@@ -34,6 +34,23 @@ test("parse: a poster or gear line keeps its Cond: segment out of the title", ()
   );
 });
 
+test("parse: the bundle deal line is skipped like the totals", () => {
+  const text = [
+    "1. Can — Ege Bamyasi — Media: NM / Sleeve: VG+ — $30",
+    "2. Can — Tago Mago — Media: VG+ / Sleeve: VG+ — $30",
+    "3. Can — Future Days — Media: VG+ / Sleeve: VG — $25",
+    "4. Can — Soon Over Babaluma — Media: VG+ / Sleeve: VG+ — $22",
+    "",
+    "Subtotal: $107",
+    "Shipping: $0",
+    "Bundle deal: 10% off 4+ records, -$10.70",
+    "Total: $96.30",
+  ].join("\n");
+  const lines = parseOrderText(text);
+  assert.equal(lines.length, 4);
+  assert.ok(lines.every((l) => l.artist === "Can"));
+});
+
 test("match: a poster line finds the poster", () => {
   const p = poster({ id: 9, artist: "Pearl Jam", title: "Wrigley Field 2016 Night 1", price: 120 });
   const lines = parseOrderText("1. Pearl Jam — Wrigley Field 2016 Night 1 — Cond: Excellent — $120");

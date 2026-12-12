@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-12 (main at PR #243)
+Last checked against the code: 2026-12-12 (branch claude/bundle-deal)
 
 ## 1. What the storefront is
 
@@ -48,7 +48,7 @@ Paths are relative to `app/(shop)/` unless they start with `lib/`, `app/` or `sc
 - `shop.css`: the whole shop design system and every component style. `celestial-motion.css`: hero animation only.
 - `shop-request.ts`: `isShopRequest()`, used only by the 404. `shop-nav-links.tsx`, `skip-link.tsx`: nav tabs and skip link, both strip the `/records` prefix.
 - `page-transitions.tsx`: `PageLayer`, `CoverTransition`, `COVER_LIFT` (React View Transitions between shop pages).
-- `shipping-pause.tsx`: away notice banner and context. `visit-tracker.tsx`: logs page visits.
+- `shipping-pause.tsx`: away notice banner and context. `bundle-deal.tsx`: the weekend bundle deal's context and `useBundleDealOn()`. `visit-tracker.tsx`: logs page visits.
 - `records/data.ts`: every server query (`getListedItems`, `getListedItem`, `getDiscStyles`, `getDiscColors`, `getDiscCounts`, `discCountsFor`, `getTopShelfIds`, reviews, stats) and the column lists.
 - `records/(catalog)/page.tsx`: catalog server page. `records/(catalog)/loading.tsx`: skeleton.
 - `records/records-client.tsx`: records catalog UI (filters, views, cards, URL state).
@@ -97,6 +97,7 @@ The storefront's own filtering lives in `lib/record-info.ts` and `records/record
 - Every column in `LIST_COLUMNS` or `PAGE_COLUMNS` must be granted to the anon role in a migration or the whole query fails. Newer optional columns (`disc_colors`, `top_shelf`, and `disc_formats` for the catalog) are read in their own queries that return empty on error.
 - One URL per item: `idFromSlug` reads the leading id; a stale slug or the wrong kind prefix gets `permanentRedirect` to `itemPath(r)`. A missing or unlisted item calls `notFound()` (`records/not-found.tsx`).
 - Buy box (`RecordBuyBox`): three states, sold, on hold (`HeldRequest`), or buyable. The bundle lives in `localStorage` (`cr_bundle`, `useBundle` in `shop-ui.tsx`) and is shared across pages and tabs; sold and held items fall out of it.
+- Weekend bundle deal (rules in `docs/orders-and-shipping.md`): the shop frame reads `settings.bundle_deal` and hands it down by context (`bundle-deal.tsx`). Whether it is on is decided in the browser from today's date in Phoenix, checked once a minute, so a cached page stops offering it at midnight; the server render never shows it. The bundle bar's total and note, and the bundle buy sheet's total, deal line and nudge, come from `bundleBreakdown(items, 0, dealOn)` and `bundleBarNote()`. A single-record sheet never gets it.
 - Buy bar (`.rp-buybar`): one component for both widths. On phones (760px and under) it shows whenever the in-page button is out of view, and "out of view" is the starting assumption so the server HTML already has it. On wider screens it gets `.is-desk` only after the observer's first answer, and steps aside when a `.rp-related` section or the footer is within 96px of the bottom of the screen. It hides while the bundle has items (`BundleBar` takes the slot). The end check watches what is on screen rather than "scrolled past", because an IntersectionObserver gets no callback when a target jumps past the viewport without crossing it.
 - Related records (`relatedGroups` in `lib/record-info.ts`): up to three groups of four (same artist, same collection, same first genre ranked by shared styles then price gap), no record repeated, sold and held records excluded. Posters and equipment get one group of up to eight. Related covers carry the disc count (`discCountsFor(ids)`, only the ids shown) and the pressing year.
 - Structured data (`jsonLd`): a `Product` per item (`sku` is `CR-<id>`, `gtin` from the barcode), plus a `MusicAlbum` with tracks for records. The `Offer` is left out when sold, says `OutOfStock` while on hold (this must agree with the feed, section 10), and has no shipping rate for equipment. `<` is escaped before the JSON goes into the script tag.

@@ -33,7 +33,7 @@ Controls that write on a single click, a blur or a file choice, with no confirm 
 | Reviews | Publish, Hide, Feature, name field (on blur), Copy review DM, Copy link | `shop_reviews`; copying creates the `review_invites` row |
 | Pricing | Approve, Reject | `records.price`, `pending_price_changes` |
 | Reddit post | Copy weekly post, Copy full catalog table | A `reddit_posts` archive row; the weekly copy also starts a week-long price hold and updates `settings` |
-| Settings | Save away notice, Clear | `settings.shipping_pause`; the live shop shows it within a minute |
+| Settings | Save away notice, Clear; Save bundle deal, Turn off | `settings.shipping_pause` and `settings.bundle_deal`; the live shop shows them within a minute |
 | Pick'em | Refresh lines & scores, Generate missing house picks, Rebuild parlays | Runs job routes that spend outside API calls |
 
 The Sel tick boxes in the Catalog only change local state (the sale desk or the weekly picks). Print buttons on Pack and "Combine & open" on Labels build a PDF in the browser and save nothing. With `PAYPAL_ENV` unset the PayPal client talks to the sandbox (`lib/paypal.ts`), but the rows it writes are still live rows.
@@ -127,7 +127,7 @@ Builds the weekly picks post and the full catalog table, keeps the live post URL
 
 ## Settings (`/admin/settings`)
 
-Away notice (dates, ship day, optional note, stored in `settings.shipping_pause`) and Account (password, two-step sign-in). File: `_shell/settings-page.tsx`. Rules: `lib/shipping-pause.ts`.
+Away notice (dates, ship day, optional note, stored in `settings.shipping_pause`), Weekend bundle deal (first and last day, stored in `settings.bundle_deal`; the section says so when the row is missing because `20261212_bundle_deal.sql` has not run) and Account (password, two-step sign-in). Files: `_shell/settings-page.tsx`, `_shell/bundle-deal-settings.tsx`. Rules: `lib/shipping-pause.ts`, `lib/bundle-deal.ts`.
 
 ## Pick'em admin (`/admin/pickem`)
 

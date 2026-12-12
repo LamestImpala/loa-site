@@ -15,6 +15,7 @@ import { itemPath } from "@/lib/items";
 import { clientIp, visitorHash, visitorSecret } from "@/lib/rate-limit";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { fetchShippingPause } from "@/lib/shipping-pause";
+import { fetchBundleDeal, isBundleDealOn } from "@/lib/bundle-deal";
 
 // The shop's "Request to buy", both channels: the email form and the
 // Reddit DM sheet. Unauthenticated by design, and the only way a request
@@ -39,6 +40,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   if ("honeypot" in parsed) return new Response(null, { status: 204 });
   const body = parsed.body;
+  // The bundle deal is judged at the moment the request arrives, as the
+  // validate_order_request trigger judges it when it saves the row.
+  const arrived = new Date();
 
   let db: SupabaseClient;
   let visitor: string;
@@ -54,6 +58,7 @@ export async function POST(req: NextRequest) {
   const refCode = (body.channel === "reddit" && body.refCode) || makeRefCode();
   const saved = await saveOrderRequest(db, body, { refCode, visitor });
   if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status });
+  const dealOn = isBundleDealOn(await fetchBundleDeal(db, arrived).catch(() => null), arrived);
 
   // Best-effort: a request whose hold failed is still a request.
   let hold: RequestHold = { heldIds: [], pendingIds: [], records: [] };
@@ -61,7 +66,9 @@ export async function POST(req: NextRequest) {
     hold = await holdForRequest(
       db,
       { id: saved.id, recordIds: saved.recordIds, visitor },
-      body
+      body,
+      arrived.getTime(),
+      dealOn
     );
     if (hold.heldIds.length > 0) showHold(hold);
   } catch (e) {
@@ -109,6 +116,7 @@ export async function POST(req: NextRequest) {
       message,
       items,
       shippingPause,
+      dealOn,
       held: items.filter((r) => hold.heldIds.includes(r.id)),
       pending: items.filter((r) => hold.pendingIds.includes(r.id)),
     };
