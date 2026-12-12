@@ -2,7 +2,7 @@
 
 How the admin builds Reddit sale posts, how a post holds its prices, and how shop visits are recorded, attributed to posts and kept free of the shop's own browsing.
 
-Last checked against the code: 2026-12-12 (main at PR #245, plus the bundle-deal line in posts)
+Last checked against the code: 2026-12-12 (main at PR #246, plus picks and titles from clicks)
 
 ## What the generator does
 
@@ -15,7 +15,13 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 | Update | `redditUpdateMarkdown` | Body-only refresh of a posted set, sold rows struck through. No title line, because a Reddit title cannot be edited. |
 | Retire | `redditStaleMarkdown` | The old table under a banner that points to the newest post. Copying it stamps `retired_at`. |
 
-- **Picking:** "Pick 20" calls `pickWeekly()`: up to 10 records with the largest recent price drops (`prev_price` above `price`, `updated_at` within 14 days), then the rest by Discogs want / have ratio from the latest market snapshot, fewer copies for sale breaking ties, up to 20 in all. Records in the last posted set are used only after fresh ones run out. Picks can be changed with the Catalog's "Sel" column and live in page state until a post is copied.
+- **Picking:** "Pick 20: clicks, drops + scarce" calls `pickWeekly()`, which fills 20 slots in this order:
+  1. **Back by clicks**, up to 5 (`WEEKLY_CARRY_COUNT`): records a recent post listed that at least 4 Reddit visitors opened (`CARRY_MIN_VISITORS`), or that anyone put in a bundle or asked to buy. Most opened first. A record listed by both recent posts sits this pick out.
+  2. **Found on the shop**, up to 3 (`WEEKLY_FOUND_COUNT`): records no recent post listed that at least 2 visitors opened (`FOUND_MIN_VISITORS`), or that anyone put in a bundle or asked to buy. A bundle add or an ask ranks above looks.
+  3. Up to 10 records with the largest recent price drops (`prev_price` above `price`, `updated_at` within 14 days).
+  4. The rest by Discogs want / have ratio from the latest market snapshot, fewer copies for sale breaking ties. Other records in the last posted set are used only after fresh ones run out.
+- **Where the clicks come from:** `recentInterest()` in `lib/admin/reddit-report.ts` adds up the per-post report (below) over the two newest posts that brought at least one visitor (`INTEREST_POSTS`). `interestPicks()` applies steps 1 and 2. With no visit data, or before the visits have loaded, the pick is steps 3 and 4 alone, and the page says so.
+- Only offerable records are picked, so a sold, held or Top Shelf record never comes back however many people opened it. Picks can be changed with the Catalog's "Sel" column and live in page state until a post is copied.
 - **Archive:** every copy of a full, weekly or update body inserts a `reddit_posts` row: `kind` (`full`, `weekly`, `update`), `parent_id` (updates hang off their post), `title`, `body` (the exact markdown), `record_ids`, `reddit_url` (pasted in after posting), `retired_at`, `hold_until`, `tag`, `created_at`. The clipboard write happens before the save, because Safari drops the clipboard permission when the click has to wait on a network call.
 - **Settings rows:** `settings.reddit_post_records` holds the ids and time of the last weekly copy (used by "Copy post update" and by the picker). `settings.reddit_post_url` is the active post's URL, kept in step when the URL is saved on the newest archived post.
 
@@ -23,7 +29,7 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 
 ### Weekly post
 
-1. **Title line.** The first line is the title to paste into Reddit's title field: `[For Sale] <headliners> and N more from a <count>-record collection sale. PayPal G&S, free shipping on <FREE_SHIPPING_MIN>+`. Headliners are up to three picks with the highest Discogs want count, one per artist, written `Artist - Title (Series)`. A compilation credited to "Various" never takes a spot. With no headliner the title starts `[For Sale] Weekly picks`. `<count>` is everything for sale on the shop (`forSaleOnShop`), Top Shelf included. When the post carries the bundle deal (below), the title ends `, 10% off 4+ thru 12/13` (or `12/19 to 12/20`, or `on 12/19`, for a deal that starts later). The tail is counted in the 300-character limit.
+1. **Title line.** The first line is the title to paste into Reddit's title field: `[For Sale] <headliners> and N more from a <count>-record collection sale. PayPal G&S, free shipping on <FREE_SHIPPING_MIN>+`. Headliners are up to three picks, one per artist, written `Artist - Title (Series)`. The first two (`TITLE_CLICK_NAMES`) are the picks Reddit visitors opened most over the recent posts (`recentInterest()`), want count settling ties. The rest go by Discogs want count, starting with picks those posts did not list. With no click data all three go by want count. A compilation credited to "Various" never takes a spot. With no headliner the title starts `[For Sale] Weekly picks`. `<count>` is everything for sale on the shop (`forSaleOnShop`), Top Shelf included. When the post carries the bundle deal (below), the title ends `, 10% off 4+ thru 12/13` (or `12/19 to 12/20`, or `on 12/19`, for a deal that starts later). The tail is counted in the 300-character limit.
 2. **Lead line** (how many picks are below, how many more are on the site, the shop link), then the **bundle deal line** when the post carries the deal, then the **hold line** when the post holds prices. All sit above the table.
    - **Bundle deal:** `dealForPost()` puts the deal in a post when the deal set on the Settings page (`settings.bundle_deal`, see `lib/bundle-deal.ts`) is on the day the post is copied, or starts on or before the last day of the post's price hold. Days are Phoenix days. With no deal, the post is unchanged. The line reads `**Bundle deal:** take 10% off when you buy 4 or more records, through Sunday, December 13. Your total on my site shows it, and it comes off your PayPal invoice.` The Reddit page loads the deal when it opens and notes under the copy buttons when a post will carry it.
 3. **Table:** `| Artist | Title | Price | Grade (M/S) | Color | Pressing |`. Every cell has pipes escaped and whitespace collapsed.
@@ -132,7 +138,8 @@ To keep your own visits out, open https://curiouserrecords.com/api/count-me?set=
 - **Tagged visits** go to the post with that `campaign`. A tag no post has is never matched.
 - **Posts from before tags are matched by date:** an untagged Reddit visit (referrer `reddit.com`, a subdomain of it, or the Android app's id) goes to the newest untagged post that was up at the time, at most 30 days old (`DATE_MATCH_DAYS`). Untagged copies of the same kind made within a day of each other count as one post. These rows are starred as a rough count.
 - **Credit:** what a session does counts for the post it last landed from, for 7 days after landing (`CREDIT_DAYS`).
-- **Columns:** Visitors (distinct sessions that landed), Opened a record (a record page load, a photo opened or a Discogs click), Added to bundle, Asked to buy. A row expands to the records opened, marked when a record was not in the post.
+- **Columns:** Visitors (distinct sessions that landed), Opened a record (a record page load, a photo opened or a Discogs click), Added to bundle, Asked to buy. A row expands to the records visitors touched: how many opened each one, how many added it to a bundle or asked to buy it, marked when a record was not in the post.
+- The same per-record numbers feed the weekly pick and title through `recentInterest()` (see "What the generator does").
 - A copy nobody came from is hidden, except the newest post and any with a saved URL, so a zero there is a real zero. Reddit visitors that match no post are reported as one extra number.
 - Someone who messages on Reddit without opening the shop is not counted.
 
@@ -146,7 +153,7 @@ To keep your own visits out, open https://curiouserrecords.com/api/count-me?set=
 
 Local development uses the production database, so prefer tests to clicks.
 
-- **Run the unit tests** (`npm test`). Post text and holds: `lib/admin/reddit.test.ts`. Report: `lib/admin/reddit-report.test.ts`. Hit shapes and landing tags: `lib/track.test.ts`. Saving, limits and expiry against a fake client: `lib/track-db.test.ts`. Opt-out: `lib/no-track.test.ts`. Run-side hold: `scripts/price-run.test.mjs`.
+- **Run the unit tests** (`npm test`). Post text, picks and holds: `lib/admin/reddit.test.ts`. Report and recent clicks: `lib/admin/reddit-report.test.ts`. Hit shapes and landing tags: `lib/track.test.ts`. Saving, limits and expiry against a fake client: `lib/track-db.test.ts`. Opt-out: `lib/no-track.test.ts`. Run-side hold: `scripts/price-run.test.mjs`.
 - **Generators are pure.** Build records with `rec()` from `lib/admin/fixtures.ts` and pass a fixed `now`, `timeZone` and `random`.
 - **`/api/track` locally:** the save needs `SUPABASE_SERVICE_ROLE_KEY`. Without it the route still answers 204 and nothing is saved. With it, local browsing writes real rows, so first open `/api/count-me?set=off` on the local shop host (the cookie is per host). A malformed body is answered 400 before any database call.
 - **Do not click on `/admin/reddit` locally.** "Copy weekly post" inserts an archive row, starts a real price hold and overwrites `settings.reddit_post_records`. The other copy buttons, the URL boxes and "Release price hold" write too. Loading the page and reading the report only reads.
@@ -163,9 +170,15 @@ Local development uses the production database, so prefer tests to clicks.
 - **Old posts are retired with a pointer, not removed**, and the archive keeps every copied body.
 - **The bundle deal is a term of sale in the post, not a price drop.** Listed prices in the table never change for it, and the line never mentions old prices or cuts. A deal title always carries its dates, because a Reddit title cannot be edited.
 - **A weekly post shows only the current price** and its rows link only to the shop; the shop page carries the Discogs link.
+- **Clicks steer the pick and the title** because Discogs want count measures collectors everywhere, while clicks measure what this subreddit's readers open. Want count still fills every slot clicks do not.
+- **Clicks are read from two posts, not one,** so a post copied this morning, with few visitors yet, does not hide what the post before it showed.
+- **A record listed by both of those posts rests for one pick.** Every weekly copy holds its prices for a week, so a record that came back every week could never be repriced.
+- **Records found by browsing need fewer looks than posted ones** (2 against 4) and get fewer slots (3 against 5): a row in a post is seen by every reader, a record on the shop only by those who browse to it.
+- **One title name is kept for a record recent posts did not list,** so the title does not only repeat what was already clicked and new stock gets tested.
 
 ## Open questions
 
 1. **Base tables are not in the migrations folder.** `reddit_posts`, `settings`, `record_events` and the `record_interest` view have no create statement under `supabase/migrations/`; only later changes are there. Column lists here come from the types in `lib/supabase.ts`. Constraints and policies on those tables cannot be confirmed from the repo.
 2. **Speed Insights and the opt-out.** The opt-out covers the shop tracker and Vercel Analytics. `<SpeedInsights />` is mounted with no filter, so an opted-out browser still reports to it. Nothing records whether that is intended.
 3. **Checking the admin write path end to end.** Copying a post, starting a hold and releasing it are untested in code and cannot be clicked locally without changing production. How that path should be verified after a change is not settled.
+4. **The click thresholds are first guesses.** `CARRY_MIN_VISITORS`, `FOUND_MIN_VISITORS` and the slot counts were set from one post's numbers, matched by date before posts had tags. They have not been checked against a tagged post.

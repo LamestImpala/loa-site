@@ -104,7 +104,13 @@ export function PostReport() {
                                     </span>
                                   </span>
                                   <span className="shrink-0 tabular-nums text-neutral-400">
-                                    {r.visitors} {r.visitors === 1 ? "person" : "people"}
+                                    {[
+                                      `${r.visitors} ${r.visitors === 1 ? "person" : "people"}`,
+                                      r.added ? `${r.added} added to bundle` : "",
+                                      r.asked ? `${r.asked} asked to buy` : "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
                                   </span>
                                 </li>
                               );

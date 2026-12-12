@@ -26,7 +26,9 @@ export const fromReddit = (host: string | null) =>
 
 export type ReportRecord = {
   recordId: number;
-  visitors: number;
+  visitors: number; // opened it
+  added: number; // put it in a bundle
+  asked: number; // clicked Request to buy on it
   inPost: boolean; // listed in the post, or found while browsing
 };
 
@@ -46,6 +48,9 @@ export type RedditReport = {
 };
 
 type Slot = { post: RedditPost; byDate: boolean; from: number; to: number };
+
+// Who did what with one record, as browser ids.
+type RecordTally = { looked: Set<string>; added: Set<string>; asked: Set<string> };
 
 const at = (iso: string) => new Date(iso).getTime();
 
@@ -112,7 +117,7 @@ export function redditReport(
       opened: Set<string>;
       added: Set<string>;
       asked: Set<string>;
-      records: Map<number, Set<string>>;
+      records: Map<number, RecordTally>;
     }
   >();
   const tallyFor = (slot: Slot) => {
@@ -140,15 +145,18 @@ export function redditReport(
       ?.findLast((l) => l.t <= t && t - l.t <= CREDIT_DAYS * DAY);
     return hit && tallyFor(hit.slot);
   };
-  const look = (
-    t: NonNullable<ReturnType<typeof credit>>,
-    session: string,
-    recordId: number
-  ) => {
+  type Tally = NonNullable<ReturnType<typeof credit>>;
+  const recordFor = (t: Tally, recordId: number) => {
+    let r = t.records.get(recordId);
+    if (!r) {
+      r = { looked: new Set(), added: new Set(), asked: new Set() };
+      t.records.set(recordId, r);
+    }
+    return r;
+  };
+  const look = (t: Tally, session: string, recordId: number) => {
     t.opened.add(session);
-    const sessions = t.records.get(recordId) ?? new Set<string>();
-    sessions.add(session);
-    t.records.set(recordId, sessions);
+    recordFor(t, recordId).looked.add(session);
   };
   for (const v of visits) {
     if (v.record_id === null) continue;
@@ -158,9 +166,13 @@ export function redditReport(
   for (const e of events) {
     const t = credit(e.session_id, e.created_at);
     if (!t) continue;
-    if (e.event_type === "buy_request") t.asked.add(e.session_id);
-    else if (e.event_type === "bundle_add") t.added.add(e.session_id);
-    else look(t, e.session_id, e.record_id);
+    if (e.event_type === "buy_request") {
+      t.asked.add(e.session_id);
+      recordFor(t, e.record_id).asked.add(e.session_id);
+    } else if (e.event_type === "bundle_add") {
+      t.added.add(e.session_id);
+      recordFor(t, e.record_id).added.add(e.session_id);
+    } else look(t, e.session_id, e.record_id);
   }
 
   // A copy nobody came from was most likely never posted. The newest post
@@ -186,13 +198,60 @@ export function redditReport(
         added: t.added.size,
         asked: t.asked.size,
         records: [...t.records]
-          .map(([recordId, sessions]) => ({
+          .map(([recordId, r]) => ({
             recordId,
-            visitors: sessions.size,
+            visitors: r.looked.size,
+            added: r.added.size,
+            asked: r.asked.size,
             inPost: listed.has(recordId),
           }))
           .sort((a, b) => b.visitors - a.visitors || a.recordId - b.recordId),
       };
     });
   return { rows, other: [...unknown].filter((s) => !landings.has(s)).length };
+}
+
+// How many recent posts the weekly picker reads clicks from. Two, so a post
+// copied this morning doesn't hide what last week's post showed.
+export const INTEREST_POSTS = 2;
+
+// What Reddit visitors did with one record over those posts.
+export type RecordInterest = {
+  visitors: number; // opened it
+  added: number; // put it in a bundle
+  asked: number; // clicked Request to buy on it
+  posts: number; // how many of those posts listed it; 0 means found by browsing
+};
+
+// Every record those posts listed (a listed record nobody opened is here
+// with zeros) and every other record their visitors touched.
+export type InterestMap = Map<number, RecordInterest>;
+
+// Clicks per record over the newest posts that brought anyone. A copy with
+// no visitors is skipped: it was most likely never posted, and it would
+// otherwise push a real post out of the window.
+export function recentInterest(
+  report: RedditReport,
+  posts: number = INTEREST_POSTS
+): InterestMap {
+  const rows = report.rows.filter((r) => r.visitors > 0).slice(0, posts);
+  const out: InterestMap = new Map();
+  const entry = (recordId: number) => {
+    let sum = out.get(recordId);
+    if (!sum) {
+      sum = { visitors: 0, added: 0, asked: 0, posts: 0 };
+      out.set(recordId, sum);
+    }
+    return sum;
+  };
+  for (const row of rows) {
+    for (const recordId of new Set(row.post.record_ids)) entry(recordId).posts++;
+    for (const r of row.records) {
+      const sum = entry(r.recordId);
+      sum.visitors += r.visitors;
+      sum.added += r.added;
+      sum.asked += r.asked;
+    }
+  }
+  return out;
 }

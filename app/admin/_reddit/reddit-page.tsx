@@ -12,6 +12,7 @@ import {
   newPostTag,
   holdEnd,
   forSaleOnShop,
+  interestPicks,
   pickWeekly,
   postHoldActive,
   offerable,
@@ -21,6 +22,11 @@ import {
   redditUpdateMarkdown,
   redditWeeklyMarkdown,
 } from "@/lib/admin/reddit";
+import {
+  INTEREST_POSTS,
+  recentInterest,
+  redditReport,
+} from "@/lib/admin/reddit-report";
 import { useAdmin, useSlice } from "../_shell/admin-provider";
 import { buttonClass, inputClass, useCopied } from "../_shell/ui";
 import { PostReport } from "./post-report";
@@ -35,6 +41,8 @@ export function RedditPage() {
     market,
     redditPosts,
     setRedditPosts,
+    visits,
+    events,
     postUrl,
     setPostUrl,
     postedInfo,
@@ -49,6 +57,14 @@ export function RedditPage() {
 
   useSlice("market");
   const archiveStatus = useSlice("redditPosts");
+  // What visitors from the last posts opened: it steers the pick and the
+  // title (lib/admin/reddit.ts). The same numbers as the report below.
+  const clickStatuses = [useSlice("visits"), useSlice("events"), archiveStatus];
+  const clicksReady = clickStatuses.every((s) => s === "loaded");
+  const interest = useMemo(
+    () => recentInterest(redditReport(redditPosts, visits, events)),
+    [redditPosts, visits, events]
+  );
   const byId = useMemo(
     () => new Map(records.map((r) => [r.id, r])),
     [records]
@@ -207,12 +223,18 @@ export function RedditPage() {
 
   // Seed the weekly post (see pickWeekly for the ranking rules).
   function randomizeWeeklyPicks() {
-    const picks = pickWeekly(records, market, postedInfo.ids);
+    const picks = pickWeekly(records, market, postedInfo.ids, { interest });
+    const { carried, found } = interestPicks(records, interest);
     setWeeklyIds(new Set(picks.map((r) => r.id)));
     setSelectionMode("weekly");
+    const byClicks = !clicksReady
+      ? " The visit counts haven't loaded, so clicks were left out. Pick again in a moment to use them."
+      : carried.length + found.length > 0
+        ? ` ${carried.length} back by clicks, ${found.length} found on the shop by Reddit visitors.`
+        : " No record had enough clicks to come back.";
     pushToast(
       "info",
-      `${picks.length} picked — adjust them on the Catalog page if you like, then copy the weekly post here.`
+      `${picks.length} picked.${byClicks} Adjust them on the Catalog page if you like, then copy the weekly post here.`
     );
   }
 
@@ -240,7 +262,8 @@ export function RedditPage() {
       market,
       { until: holdUntil },
       tag,
-      bundleDeal
+      bundleDeal,
+      interest
     );
     // Earlier copies that never went up (no URL saved) — this copy
     // replaces them, so their holds shouldn't linger.
@@ -407,10 +430,14 @@ export function RedditPage() {
     <>
       <h1 className="mt-6 text-3xl font-semibold">Reddit</h1>
         <p className="mt-1 text-sm text-neutral-400">
-          Post a short list, not the whole catalog. &ldquo;Pick 20: drops +
-          scarce&rdquo; chooses the records (biggest recent price drops
-          first, then highest Discogs want/have ratio); &ldquo;Adjust picks
-          on Catalog&rdquo; lets you tick or untick them in the
+          Post a short list, not the whole catalog. &ldquo;Pick 20: clicks,
+          drops + scarce&rdquo; chooses the records: first what visitors
+          from your last {INTEREST_POSTS} posts opened (posted records that
+          drew looks come back, and so do records they found on the shop),
+          then the biggest recent price drops, then highest Discogs
+          want/have ratio. The title names the two most opened picks and
+          one record those posts didn&rsquo;t show. &ldquo;Adjust picks on
+          Catalog&rdquo; lets you tick or untick them in the
           &ldquo;Sel&rdquo; column. &ldquo;Copy weekly post&rdquo; then
           writes the post and{" "}
           <strong className="text-neutral-200">
@@ -426,9 +453,9 @@ export function RedditPage() {
             type="button"
             onClick={randomizeWeeklyPicks}
             className={buttonClass}
-            title="Selects up to 10 of the biggest price drops from the last two weeks, then fills to 20 with the highest Discogs want/have ratio, scarcest first on ties (skips sold, on-hold, and last week's picks) — adjust with the Sel checkboxes"
+            title="Selects up to 5 posted records that Reddit visitors opened most and up to 3 they found on the shop, then up to 10 of the biggest price drops from the last two weeks, then fills to 20 with the highest Discogs want/have ratio, scarcest first on ties (skips sold, on-hold, and last week's other picks) — adjust with the Sel checkboxes"
           >
-            Pick 20: drops + scarce
+            Pick 20: clicks, drops + scarce
           </button>
           <Link
             href="/admin/catalog"

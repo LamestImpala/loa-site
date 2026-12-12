@@ -27,8 +27,14 @@ import {
   redditUpdateMarkdown,
   redditWeeklyMarkdown,
   shuffle,
+  interestPicks,
+  CARRY_MIN_VISITORS,
+  FOUND_MIN_VISITORS,
+  WEEKLY_CARRY_COUNT,
+  WEEKLY_FOUND_COUNT,
 } from "./reddit.ts";
 import { DAY, iso, poster, rec } from "./fixtures.ts";
+import type { InterestMap, RecordInterest } from "./reddit-report.ts";
 import { INVOICE_HOLD_UNTIL } from "./records.ts";
 
 const NOW = Date.parse("2026-09-13T12:00:00Z");
@@ -555,4 +561,123 @@ test("deal wording has no long dashes", () => {
     redditUpdateMarkdown(dealPicks(), { hold_until: null, retired_at: null, tag: null, body: DEAL_LABEL }, { now: NOW + 3 * DAY }),
   ].join("\n");
   assert.ok(!/[\u2013\u2014]/.test(all));
+});
+
+// --- picking and titling from what recent posts' visitors opened ---
+
+const seen = (over: Partial<RecordInterest> = {}): RecordInterest => ({
+  visitors: 0,
+  added: 0,
+  asked: 0,
+  posts: 1,
+  ...over,
+});
+const interestOf = (entries: Record<number, Partial<RecordInterest>>): InterestMap =>
+  new Map(Object.entries(entries).map(([id, over]) => [Number(id), seen(over)]));
+
+test("interest picks: posted records with enough looks come back, most opened first", () => {
+  const records = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => rec({ id }));
+  records.push(rec({ id: 9, sold: true }), rec({ id: 10, top_shelf: true }), rec({ id: 11 }));
+  const { carried, found } = interestPicks(
+    records,
+    interestOf({
+      1: { visitors: CARRY_MIN_VISITORS },
+      2: { visitors: 20 },
+      3: { visitors: CARRY_MIN_VISITORS - 1 }, // not enough looks
+      4: { visitors: 1, asked: 1 }, // an ask counts on its own
+      5: { visitors: 0, added: 1 }, // so does a bundle add
+      6: { visitors: 30, posts: 2 }, // in both recent posts: sits this one out
+      7: { visitors: 0 }, // listed, nobody opened it
+      9: { visitors: 30 }, // sold since
+      10: { visitors: 30 }, // Top Shelf never goes in a post
+    }),
+    NOW
+  );
+  assert.deepEqual(carried.map((r) => r.id), [2, 1, 4, 5]);
+  assert.deepEqual(found, []);
+});
+
+test("interest picks: records found by browsing need fewer looks and get fewer slots", () => {
+  const records = Array.from({ length: 12 }, (_, i) => rec({ id: i + 1 }));
+  const { carried, found } = interestPicks(
+    records,
+    interestOf({
+      1: { posts: 0, visitors: FOUND_MIN_VISITORS },
+      2: { posts: 0, visitors: FOUND_MIN_VISITORS - 1 }, // one curious visitor is noise
+      3: { posts: 0, visitors: 1, asked: 1 }, // an ask outranks any number of looks
+      4: { posts: 0, visitors: 5 },
+      5: { posts: 0, visitors: 3 },
+      ...Object.fromEntries([6, 7, 8, 9, 10, 11, 12].map((id) => [id, { visitors: 10 + id }])),
+    }),
+    NOW
+  );
+  assert.deepEqual(found.map((r) => r.id), [3, 4, 5]);
+  assert.equal(found.length, WEEKLY_FOUND_COUNT);
+  assert.deepEqual(carried.map((r) => r.id), [12, 11, 10, 9, 8]);
+  assert.equal(carried.length, WEEKLY_CARRY_COUNT);
+  assert.deepEqual(interestPicks(records, undefined, NOW), { carried: [], found: [] });
+  assert.deepEqual(interestPicks(records, new Map(), NOW), { carried: [], found: [] });
+});
+
+test("weekly picks: clicked records lead, then drops and demand, still twenty and no repeats", () => {
+  const records = [
+    rec({ id: 1, price: 10, prev_price: 40, updated_at: iso(NOW - DAY) }), // a drop that also drew looks
+    rec({ id: 2, price: 30, prev_price: 40, updated_at: iso(NOW - DAY) }),
+    rec({ id: 3 }), // last posted, drew looks
+    rec({ id: 4 }), // last posted, nobody opened it
+    rec({ id: 5 }), // found on the shop
+    ...Array.from({ length: 30 }, (_, i) => rec({ id: 100 + i })),
+  ];
+  const interest = interestOf({
+    1: { visitors: 6 },
+    3: { visitors: 9 },
+    4: { visitors: 0 },
+    5: { posts: 0, visitors: 2 },
+  });
+  const opts = { now: NOW, random: () => 0.5 };
+  const ids = pickWeekly(records, {}, [1, 3, 4], { ...opts, interest }).map((r) => r.id);
+  assert.deepEqual(ids.slice(0, 4), [3, 1, 5, 2], "back by clicks, found on the shop, then the other drop");
+  assert.equal(ids.length, WEEKLY_PICK_COUNT);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(!ids.includes(4), "a posted record nobody opened still waits behind fresh stock");
+  // No click data: exactly the pick as it was before.
+  assert.deepEqual(
+    pickWeekly(records, {}, [1, 3, 4], { ...opts, interest: new Map() }).map((r) => r.id),
+    pickWeekly(records, {}, [1, 3, 4], opts).map((r) => r.id)
+  );
+});
+
+test("weekly title: two names by clicks, the third a record recent posts didn't show", () => {
+  const want = (n: number) => ({ forSale: 1, want: n, have: 1, suggested: null, lowest: null, lowestPlausible: null });
+  const records = [
+    rec({ id: 1, artist: "Tool", title: "Lateralus" }),
+    rec({ id: 2, artist: "Nine Inch Nails", title: "The Downward Spiral", collection: "IVC" }),
+    rec({ id: 3, artist: "Supertramp", title: "Breakfast In America" }),
+    rec({ id: 4, artist: "Soundgarden", title: "Superunknown" }),
+    rec({ id: 5, artist: "Ween", title: "White Pepper" }),
+    rec({ id: 6, artist: "Tool", title: "Undertow" }),
+  ];
+  const market: MarketMap = { 1: want(10), 2: want(50), 3: want(900), 4: want(300), 5: want(20), 6: want(5) };
+  const title = (interest?: InterestMap) =>
+    lines(redditWeeklyMarkdown(records, 100, market, undefined, undefined, undefined, interest))[0];
+  const tail = `and 3 more from a 100-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+`;
+  // Want count would have led with Supertramp; the sub opened Tool and NIN.
+  assert.equal(
+    title(interestOf({ 1: { visitors: 30 }, 6: { visitors: 25 }, 2: { visitors: 20 }, 3: { visitors: 2 }, 5: { visitors: 7 } })),
+    `[For Sale] Tool - Lateralus, Nine Inch Nails - The Downward Spiral (IVC), Soundgarden - Superunknown ${tail}`
+  );
+  // Only one clicked record: the other two go by want count, unshown first.
+  assert.equal(
+    title(interestOf({ 5: { visitors: 7 }, 3: { visitors: 0 } })),
+    `[For Sale] Ween - White Pepper, Soundgarden - Superunknown, Nine Inch Nails - The Downward Spiral (IVC) ${tail}`
+  );
+  // Everything was shown lately: the third name falls back to want count.
+  assert.equal(
+    title(interestOf({ 1: { visitors: 30 }, 2: { visitors: 20 }, 3: { visitors: 2 }, 4: { visitors: 1 }, 5: { visitors: 7 }, 6: {} })),
+    `[For Sale] Tool - Lateralus, Nine Inch Nails - The Downward Spiral (IVC), Supertramp - Breakfast In America ${tail}`
+  );
+  // No clicks at all: want count throughout, as before.
+  const byWant = `[For Sale] Supertramp - Breakfast In America, Soundgarden - Superunknown, Nine Inch Nails - The Downward Spiral (IVC) ${tail}`;
+  assert.equal(title(), byWant);
+  assert.equal(title(interestOf({ 1: {}, 2: {} })), byWant);
 });

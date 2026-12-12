@@ -7,6 +7,7 @@ import { reserved } from "./records.ts";
 import { DEAL_MIN_RECORDS, DEAL_PERCENT, type BundleDeal } from "../bundle-deal.ts";
 import { todayInPhoenix } from "../shipping-pause.ts";
 import type { MarketMap, MarketStats } from "./market.ts";
+import { INTEREST_POSTS, type InterestMap } from "./reddit-report.ts";
 
 // Reddit post bodies for r/VinylCollectors: the full-catalog table, the
 // weekly picks post, the "sold rows struck through" update, and the retire
@@ -365,9 +366,18 @@ const REDDIT_TABLE_HEADER = [
 // Reddit refuses a longer title.
 export const REDDIT_TITLE_LIMIT = 300;
 
-// The title leads with the three most-wanted records in the pick (Discogs
-// want count), one per artist, named with their series ("UHQR") when they
-// have one: that is what a collector scanning the sub actually reads. A
+// How many of the title's three names go to the records Reddit visitors
+// opened most. The last name stays with a record recent posts haven't
+// shown, so new stock gets its turn in a title too.
+export const TITLE_NAMES = 3;
+export const TITLE_CLICK_NAMES = 2;
+
+// The title names three records in the pick, one per artist, with their
+// series ("UHQR") when they have one: that is what a collector scanning the
+// sub actually reads. Records that recent posts' visitors opened lead, most
+// opened first: want count says what collectors everywhere want, clicks say
+// what this sub opens. The rest go by want count, starting with records
+// those posts didn't show. With no click data it is want count throughout. A
 // compilation never takes a spot, since "Various" names nobody. Nor does
 // the title mention price drops: the owner sees no need to call them out
 // in the post. Post copy is written without long dashes; they read as
@@ -376,17 +386,33 @@ function weeklyTitle(
   list: DbRecord[],
   liveCount: number,
   market: MarketMap,
-  dealTail = ""
+  dealTail = "",
+  interest?: InterestMap
 ) {
   const headliners = new Map<string, string>();
-  for (const r of [...list].sort(
-    (a, b) => (market[b.id]?.want ?? 0) - (market[a.id]?.want ?? 0)
-  )) {
-    const name = artistName(r);
-    if (/^various( artists)?$/i.test(name) || headliners.has(name)) continue;
+  const name = (r: DbRecord) => {
+    const artist = artistName(r);
+    if (/^various( artists)?$/i.test(artist) || headliners.has(artist)) return;
     const series = r.collection ? ` (${cell(r.collection)})` : "";
-    headliners.set(name, `${name} - ${cell(r.title)}${series}`);
-    if (headliners.size === 3) break;
+    headliners.set(artist, `${artist} - ${cell(r.title)}${series}`);
+  };
+  const clicks = (r: DbRecord) => interest?.get(r.id)?.visitors ?? 0;
+  const byWant = [...list].sort(
+    (a, b) => (market[b.id]?.want ?? 0) - (market[a.id]?.want ?? 0)
+  );
+  // The sort is stable, so want count settles equal clicks.
+  for (const r of byWant
+    .filter((r) => clicks(r) > 0)
+    .sort((a, b) => clicks(b) - clicks(a))) {
+    if (headliners.size === TITLE_CLICK_NAMES) break;
+    name(r);
+  }
+  const unshown = headliners.size
+    ? byWant.filter((r) => !interest?.has(r.id))
+    : [];
+  for (const r of [...unshown, ...byWant]) {
+    if (headliners.size === TITLE_NAMES) break;
+    name(r);
   }
   const names = [...headliners.values()];
   const tail = `from a ${liveCount}-record collection sale. PayPal G&S, free shipping on ${FREE_SHIPPING_MIN}+${dealTail}`;
@@ -417,13 +443,14 @@ export function redditWeeklyMarkdown(
   market: MarketMap,
   hold?: { until: string; now?: number; timeZone?: string },
   tag?: PostTag,
-  bundleDeal?: BundleDeal | null
+  bundleDeal?: BundleDeal | null,
+  interest?: InterestMap
 ) {
   const list = [...selected].sort(byArtistTitle);
   const now = hold?.now ?? Date.now();
   const deal = dealForPost(bundleDeal, now);
   return [
-    weeklyTitle(list, liveCount, market, dealTitleTail(deal, now)),
+    weeklyTitle(list, liveCount, market, dealTitleTail(deal, now), interest),
     "",
     weeklyLead(list.length, liveCount, tag),
     "",
@@ -534,12 +561,64 @@ export function shuffle<T>(arr: T[], random: () => number = Math.random): T[] {
   return out;
 }
 
-// Seed the weekly post: up to WEEKLY_DROP_COUNT of the biggest recent price
-// drops (the post's hook), then the most in-demand of the rest — highest
+// Records the sub has shown it wants to look at, from what visitors did
+// after recent posts (recentInterest in reddit-report.ts):
+//
+// - Back by clicks: a record a recent post listed that enough visitors
+//   opened, or that anyone put in a bundle or asked to buy, and that is
+//   still for sale. Most opened first. A record every one of those posts
+//   listed sits this one out, so no price is held week after week.
+// - Found on the shop: a record none of those posts listed that visitors
+//   went and found anyway. Browsing is patchier than a row in a post, so
+//   the bar is lower and the slots fewer, and a bundle add or an ask
+//   outranks any number of looks.
+//
+// The thresholds are first guesses from one post's numbers.
+export const WEEKLY_CARRY_COUNT = 5;
+export const WEEKLY_FOUND_COUNT = 3;
+export const CARRY_MIN_VISITORS = 4;
+export const FOUND_MIN_VISITORS = 2;
+
+export function interestPicks(
+  records: DbRecord[],
+  interest: InterestMap | undefined,
+  now: number = Date.now()
+): { carried: DbRecord[]; found: DbRecord[] } {
+  if (!interest?.size) return { carried: [], found: [] };
+  const of = (r: DbRecord) => interest.get(r.id)!;
+  const acted = (r: DbRecord) => of(r).added + of(r).asked;
+  const ranked = records
+    .filter((r) => interest.has(r.id) && offerable(r, now))
+    .sort(
+      (a, b) =>
+        of(b).visitors - of(a).visitors || acted(b) - acted(a) || a.id - b.id
+    );
+  const enough = (r: DbRecord, min: number) =>
+    of(r).visitors >= min || acted(r) > 0;
+  return {
+    carried: ranked
+      .filter(
+        (r) =>
+          of(r).posts > 0 &&
+          of(r).posts < INTEREST_POSTS &&
+          enough(r, CARRY_MIN_VISITORS)
+      )
+      .slice(0, WEEKLY_CARRY_COUNT),
+    found: ranked
+      .filter((r) => of(r).posts === 0 && enough(r, FOUND_MIN_VISITORS))
+      .sort((a, b) => acted(b) - acted(a))
+      .slice(0, WEEKLY_FOUND_COUNT),
+  };
+}
+
+// Seed the weekly post: first the records recent posts' visitors showed
+// interest in (interestPicks), then up to WEEKLY_DROP_COUNT of the biggest
+// recent price drops, then the most in-demand of the rest — highest
 // Discogs want/have ratio first (wants per existing copy), scarcest copies
-// breaking ties. Stock still rotates: records from the last posted set only
-// backfill when the fresh pool runs short. Shuffling before the stable sort
-// randomizes exact ties (and records with no snapshot data) between clicks.
+// breaking ties. Stock still rotates: other records from the last posted
+// set only backfill when the fresh pool runs short. Shuffling before the
+// stable sort randomizes exact ties (and records with no snapshot data)
+// between clicks. With no click data the pick is drops and demand alone.
 export const WEEKLY_PICK_COUNT = 20;
 export const WEEKLY_DROP_COUNT = 10;
 
@@ -547,7 +626,7 @@ export function pickWeekly(
   records: DbRecord[],
   market: MarketMap,
   lastPostedIds: Iterable<number>,
-  opts: { now?: number; random?: () => number } = {}
+  opts: { now?: number; random?: () => number; interest?: InterestMap } = {}
 ): DbRecord[] {
   const now = opts.now ?? Date.now();
   const random = opts.random ?? Math.random;
@@ -561,19 +640,23 @@ export function pickWeekly(
       );
     });
   const pool = records.filter((r) => offerable(r, now));
+  const { carried, found } = interestPicks(pool, opts.interest, now);
+  const lead = [...carried, ...found];
+  const taken = new Set(lead.map((r) => r.id));
   const drops = pool
-    .filter((r) => isRecentDrop(r, now))
+    .filter((r) => !taken.has(r.id) && isRecentDrop(r, now))
     .sort((a, b) => dropPct(b) - dropPct(a))
     .slice(0, WEEKLY_DROP_COUNT);
-  const dropIds = new Set(drops.map((r) => r.id));
+  for (const r of drops) taken.add(r.id);
   const lastPosted = new Set(lastPostedIds);
-  const fresh = pool.filter((r) => !dropIds.has(r.id) && !lastPosted.has(r.id));
-  const rest = pool.filter((r) => !dropIds.has(r.id) && lastPosted.has(r.id));
+  const fresh = pool.filter((r) => !taken.has(r.id) && !lastPosted.has(r.id));
+  const rest = pool.filter((r) => !taken.has(r.id) && lastPosted.has(r.id));
   return [
+    ...lead,
     ...drops,
     ...[...byDemand(fresh), ...byDemand(rest)].slice(
       0,
-      WEEKLY_PICK_COUNT - drops.length
+      WEEKLY_PICK_COUNT - taken.size
     ),
   ];
 }
