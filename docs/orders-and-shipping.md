@@ -175,7 +175,7 @@ A box is a `shipments` row ("parcel" in older code).
 
 ## Delivery tracking and review requests
 
-- `/api/delivery-check` is a Vercel cron, daily at 02:00 UTC (6 pm Pacific in winter, 7 pm in summer, after the day's deliveries). It asks Shippo where each box dropped off in the last 30 days is, and writes the carrier's answer on the shipments row (`delivered_at`, `tracking_status`, `tracking_detail`). Boxes handed over are skipped.
+- `/api/delivery-check` is a Vercel cron, daily at 02:00 UTC, which is 7:00 pm in the shop's time zone all year (`SHOP_TZ` is `America/Phoenix` in `lib/delivery.ts`, which has no daylight saving), after the day's deliveries. It asks Shippo where each box dropped off in the last 30 days is, and writes the carrier's answer on the shipments row (`delivered_at`, `tracking_status`, `tracking_detail`). Boxes handed over are skipped.
 - The order card shows a **Delivered** step and a chip on each box.
 - The daily review job (`/api/review-requests`, 17:00 UTC) emails email buyers a private review link. **Timing rule** (`reviewDueAt` in `lib/review.ts`): 3 days after the last box was delivered or handed over; when tracking never says delivered, 10 days after drop-off; whichever comes first.
 - **Windows:** nothing is sent until every box of the sale has left. Sales whose last box left more than 30 days ago are skipped. A sale that already has an invite is never asked again. The Reviews page lists buyers to ask for 60 days.
@@ -229,3 +229,4 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **Review timing text.** The Reviews page says email buyers get their link "10 days after drop-off". `reviewDueAt` sends at 3 days after delivery or 10 days after drop-off, whichever is first.
 - **Two links on a combined sale.** `submit_shop_review` checks only its own order. If two orders each had a review link before they were combined, the second link still accepts a review.
 - **Refund route.** The plan (`refundPlan`) has unit tests. The route branch that applies it (`closeRefunded`) has none.
+- A comment at the top of `app/api/delivery-check/route.ts` gives the run time in Pacific time. The code's shop time zone is `America/Phoenix`, where 02:00 UTC is 7:00 pm all year. The comment looks stale; the schedule itself is unaffected.
