@@ -1,0 +1,222 @@
+# Curiouser Records storefront
+
+How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
+
+Last checked against the code: 2026-12-12 (main at PR #243)
+
+## 1. What the storefront is
+
+One Next.js app serves two sites. `proxy.ts` routes by host, using the constants in `lib/hosts.ts`.
+
+- On the shop host (`SHOP_HOST`, and `shop.localhost` under `next dev` only) every path is rewritten into `app/(shop)/records/`. The catalog is `/`, a record is `/r/<id>-<slug>`.
+- On any other host (plain `localhost`, preview deployments) the same pages answer under `/records/...` (`SHOP_PATH_PREFIX`). `proxy.ts` tags those requests with `SHOP_REQUEST_HEADER` so an unknown address still gets the shop's 404.
+- On the shop host `/records/...` redirects (308) to the root path, `www` redirects to the apex, and the old shop domain redirects to the new one.
+- Shop links are root-relative shop paths (`itemPath()` in `lib/items.ts`, `recordPath()` in `lib/record-info.ts`). They only resolve on the shop host or `shop.localhost`. Browsing under `/records` on plain localhost or a preview, a click on a card leaves the shop. For local work use `shop.localhost:<port>` with `next dev`; a production build does not honour `shop.localhost`.
+
+| Shop host path | Route file under `app/(shop)/records/` | Page |
+| --- | --- | --- |
+| `/` | `(catalog)/page.tsx` | Records catalog |
+| `/r/<id>-<slug>` | `r/[slug]/page.tsx` | Record page |
+| `/p/<id>-<slug>`, `/e/<id>-<slug>` | `p/[slug]/page.tsx`, `e/[slug]/page.tsx` | Poster page, equipment page |
+| `/posters`, `/equipment` | `posters/page.tsx`, `equipment/page.tsx` | List pages for the other two kinds |
+| `/reviews`, `/returns` | `reviews/page.tsx`, `returns/page.tsx` | Published reviews, return policy |
+| `/review/<token>` | `review/[token]/page.tsx` | Private review form (`force-dynamic`, noindex) |
+| anything else | `app/global-not-found.tsx` | Server-rendered 404 in the shop frame |
+
+Item kinds: records, posters and equipment are all rows of the `records` table with `kind` = `record`, `poster` or `gear` (null means record). `lib/items.ts` is the one place that knows the differences (`kindOf`, `KIND_PREFIX`, `itemPath`, `itemName`, `itemSubtitle`, shipping rules). Posters and Equipment drop out of the nav and footer while they have nothing for sale (`ShopFrame` in `app/(shop)/shop-frame.tsx`); their pages still answer.
+
+## 2. File map
+
+Paths are relative to `app/(shop)/` unless they start with `lib/`, `app/` or `scripts/`.
+
+- `layout.tsx`: shop metadata, share card, viewport colour; wraps pages in `ShopFrame`.
+- `shop-frame.tsx`: fonts (next/font), nav, away notice, footer; imports `shop.css` and `celestial-motion.css`.
+- `shop.css`: the whole shop design system and every component style. `celestial-motion.css`: hero animation only.
+- `shop-request.ts`: `isShopRequest()`, used only by the 404. `shop-nav-links.tsx`, `skip-link.tsx`: nav tabs and skip link, both strip the `/records` prefix.
+- `page-transitions.tsx`: `PageLayer`, `CoverTransition`, `COVER_LIFT` (React View Transitions between shop pages).
+- `shipping-pause.tsx`: away notice banner and context. `visit-tracker.tsx`: logs page visits.
+- `records/data.ts`: every server query (`getListedItems`, `getListedItem`, `getDiscStyles`, `getDiscColors`, `getDiscCounts`, `discCountsFor`, `getTopShelfIds`, reviews, stats) and the column lists.
+- `records/(catalog)/page.tsx`: catalog server page. `records/(catalog)/loading.tsx`: skeleton.
+- `records/records-client.tsx`: records catalog UI (filters, views, cards, URL state).
+- `records/items-client.tsx`: trimmed sibling for posters and equipment.
+- `records/shop-ui.tsx`: shared client pieces: bundle (`useBundle`), `BuyDialog`, `BundleBar`, `PhotoLightbox`, tracking helpers.
+- `records/crate.tsx`: Crate view, flat CSS fallback, chooses 3D. `records/crate-3d.tsx`: loads the scene on demand. `records/crate-scene.ts`: the three.js scene.
+- `records/disc-peek.tsx`: disc sliver above catalog covers.
+- `records/_item/item-page.tsx`: shared server page for all three kinds, metadata, JSON-LD. `records/_item/item-client.tsx`: gallery, buy box, buy bar.
+- `records/shop-hero.tsx`: `ShopHero`, `CelestialBand`, `GardenWall`. `records/celestial-art.tsx`: animated hero image. `records/warm-band-art.tsx`: prefetches the strip art. `records/logo-zoom.tsx`: emblem viewer.
+- `records/buying-terms.tsx`: buying strip and full terms. `records/figures.tsx`, `records/stacked-name.tsx`: digit and name helpers.
+- `records/review-quote.tsx`, `review-body.tsx`, `review-masonry.tsx`: review cards and the `/reviews` masonry (`lib/review-rows.ts` estimates rows on the server).
+- `records/shop-not-found.tsx`, `records/not-found.tsx`, `app/global-not-found.tsx`: the 404.
+- `lib/items.ts`: kinds, paths, names, shipping. `lib/records.ts`: `SELLER_INFO`, `LETTERS`, `artistLetter`, return-policy numbers.
+- `lib/record-info.ts`: display helpers and catalog filter logic (`isReduced`, `isOnHold`, `relatedGroups`, `GRADE_FLOORS`, `PRICE_BANDS`, `pressingDecade`, `TOP_SHELF_LABEL`).
+- `lib/disc-style.ts`: words to disc style. `lib/disc-paint.ts`: 2D painter. `lib/disc-count.ts`: disc count labels.
+- `lib/celestial-motion.mjs`: hero motion controller.
+- `lib/google-feed.ts`, `app/google-feed.xml/route.ts`, `app/sitemap.ts`, `app/robots.ts`: feed and SEO files.
+- `scripts/brand-images.mjs`, `garden-tone.mjs`, `share-card.mjs`, `shop-icons.mjs`: asset generators (section 8).
+
+The storefront's own filtering lives in `lib/record-info.ts` and `records/records-client.tsx`. Two similarly named files belong to the admin, not the storefront: `lib/admin/catalog-filter.ts` (the admin catalog table's filter and sort) and `lib/admin/collection.ts` (matches a record to a curated series such as UHQR or Tone Poet from its Discogs details; that series name is what the shop's collection filter shows).
+
+## 3. Catalog
+
+- The server page sends every listed record (sold ones included) plus disc styles, disc counts and the full bundle pool. All filtering and sorting happens in the browser in `RecordsClient`.
+- Views: Cards (`full`), Covers (`compact`) and Crate (`crate`). With no stored choice the view is Covers, which is what the server renders. A choice is kept in `localStorage` under `cr_view`. Phones get a "Dig the crate" button that is never folded away.
+- Filters and their query parameters: `q` (search), `sort`, `genre`, `avail` (`all`, `open`, `sold`; default `open`), `cond` (media grade floor), `price` (band key), `decade`, `coll` (collection), `letter`. They are read once on mount and written back with a debounced `history.replaceState`. `#r-<id>` scrolls to a card and resets filters if the card is hidden.
+- "Biggest discount" and "Newest arrivals" are only offered when they would change the order (`canSortByDiscount`, `canSortByNewest`).
+- Collection filter: `?coll=<name>` matches `records.collection`. `?coll=Top+Shelf` is special: it filters on `records.top_shelf`, and its chip is listed first while any record carries the flag. The parameter is `coll`, not `collection`.
+- Letter strip: the letter buttons (`LETTERS`, `artistLetter` in `lib/records.ts`) sit in `.shop-more-panel`, folded behind "More filters" on wide screens and behind "Filters" on phones, where they become one sideways-scrolling row. Letter headings in the grid appear only for the artist sort; they are sticky, and an IntersectionObserver in `RecordsClient` toggles `.is-pinned` and feeds the sticky bar height through `--shop-bar-h`.
+- Top Shelf display: `top_shelf` is not in `LIST_COLUMNS`; `getTopShelfIds()` is a separate query (empty on error) merged in the catalog page. It shows as a brass `.tag-top-shelf` tag on Cards, a badge on Covers (after sold, hold and price-drop, which take precedence), a note above the list when its chip is picked (`.shop-top-shelf-note`), and a line on the record page. Wording is `TOP_SHELF_LABEL` and `TOP_SHELF_NOTE` in `lib/record-info.ts`. Sold records never show it.
+- Sold records show no price. There is no single gate; each place that prints a price checks `r.sold`:
+  - `records-client.tsx` (`recordDetails`, the Covers card, `compactFacts`) and `items-client.tsx`
+  - `crate.tsx` (sticker, plate, live region)
+  - `_item/item-client.tsx` (`RecordBuyBox` price row; the buy bar needs `canBuy`)
+  - `_item/item-page.tsx` (`describe`, the Open Graph title, `jsonLd` leaves out `offers`)
+  - `lib/record-info.ts` (`relatedGroups` heading), `lib/google-feed.ts` (`feedEntry` returns null), `app/sitemap.ts` (sold pages left out)
+- The price is still in the page data (sorting and price filters use it). Any new price display must add the same `!r.sold` check.
+
+## 4. Record and item pages
+
+- `r/`, `p/` and `e/` route files only name the kind; `ItemPage` and `itemMetadata` in `_item/item-page.tsx` do the work.
+- Caching rule: each of the three exports `revalidate = 60` and `generateStaticParams()` returning `[]`. A dynamic segment with a route-level `revalidate` is only cached when it also exports `generateStaticParams`; an empty array means "build nothing ahead, cache each page on first visit". Without it the page renders on every request. Any new dynamic shop route that should be cached needs both. `review/[token]` is the deliberate exception (`dynamic = "force-dynamic"`).
+- List pages (`/`, `/posters`, `/equipment`, `/reviews`) use `revalidate = 60` alone.
+- Data loading (`loadItem`): `getListedItem(id)` fetches the one item with `PAGE_COLUMNS`; the rest of the shelf comes from `getListedItems(POOL_COLUMNS)`. Do not fetch the pool with `PAGE_COLUMNS`: every tracklist in the shop is most of that query's weight. The loaders are wrapped in React `cache()`, so `generateMetadata` and the page share one query.
+- Bundle candidates go to the browser inside the page, so `forBundle()` trims them to `BUNDLE_FIELDS`. Add a field there only if the bundle UI reads it.
+- Every column in `LIST_COLUMNS` or `PAGE_COLUMNS` must be granted to the anon role in a migration or the whole query fails. Newer optional columns (`disc_colors`, `top_shelf`, and `disc_formats` for the catalog) are read in their own queries that return empty on error.
+- One URL per item: `idFromSlug` reads the leading id; a stale slug or the wrong kind prefix gets `permanentRedirect` to `itemPath(r)`. A missing or unlisted item calls `notFound()` (`records/not-found.tsx`).
+- Buy box (`RecordBuyBox`): three states, sold, on hold (`HeldRequest`), or buyable. The bundle lives in `localStorage` (`cr_bundle`, `useBundle` in `shop-ui.tsx`) and is shared across pages and tabs; sold and held items fall out of it.
+- Buy bar (`.rp-buybar`): one component for both widths. On phones (760px and under) it shows whenever the in-page button is out of view, and "out of view" is the starting assumption so the server HTML already has it. On wider screens it gets `.is-desk` only after the observer's first answer, and steps aside when a `.rp-related` section or the footer is within 96px of the bottom of the screen. It hides while the bundle has items (`BundleBar` takes the slot). The end check watches what is on screen rather than "scrolled past", because an IntersectionObserver gets no callback when a target jumps past the viewport without crossing it.
+- Related records (`relatedGroups` in `lib/record-info.ts`): up to three groups of four (same artist, same collection, same first genre ranked by shared styles then price gap), no record repeated, sold and held records excluded. Posters and equipment get one group of up to eight. Related covers carry the disc count (`discCountsFor(ids)`, only the ids shown) and the pressing year.
+- Structured data (`jsonLd`): a `Product` per item (`sku` is `CR-<id>`, `gtin` from the barcode), plus a `MusicAlbum` with tracks for records. The `Offer` is left out when sold, says `OutOfStock` while on hold (this must agree with the feed, section 10), and has no shipping rate for equipment. `<` is escaped before the JSON goes into the script tag.
+- Deliberately absent: no `aggregateRating` and no `Review` markup anywhere in the app. The shop's reviews are collected by the shop itself; do not add rating markup without revisiting that decision.
+- Metadata: titles are held to about 65 characters (`pageTitle`) and descriptions to 155 (`fitDescription`). An item page's Open Graph image is its own cover; other pages use the share card.
+
+## 5. Disc artwork
+
+Data model:
+
+- `records.disc_formats` (jsonb): the Vinyl entries of the Discogs release, as written: `{ qty, text, descriptions }[]` (`DiscFormat`). Filled by `backfillDiscFormats()` in `scripts/price-run.mjs`; its `discFormats()` must stay in step with `discFormatsFromDiscogs()` in `lib/disc-style.ts`.
+- `records.disc_colors` (text): the owner's own words for the disc, typed in admin (`app/admin/_catalog/disc-colors-field.tsx`).
+- Override order (`discStyle(formats, own)`): non-blank `disc_colors` decides how the disc is drawn. The label shown to buyers stays Discogs' wording when Discogs has one, otherwise the typed words. Only when `disc_colors` is blank does the first `disc_formats` entry that names a colour decide. Typed words that the parser reads as plain black, or cannot read at all, give no style (a black disc); they do not fall back to Discogs.
+- No style means a plain black disc with no tag. A picture disc (`mode: "picture"`) is never drawn: it stays in its sleeve.
+
+Vocabulary (`lib/disc-style.ts`):
+
+- `COLOURS` maps regex phrases to hex values, longest phrases first, so "baby blue" wins over "blue". Some names are see-through by name; "translucent" or "transparent" gives alpha 0.8, clear gives 0.3, "opaque" or "solid" cancels it.
+- `EFFECTS` maps words to a mode in priority order: `splatter`, `inner`, `wedges`, `split`, `stripes`, `marble`. Two colours with no effect word become a marble, or `inner` when joined by "in", or one see-through colour for "Clear Blue".
+- `NOT_THE_DISC` skips packaging notes ("Purple Label"). A nickname in brackets or quotes is read only if the plain words name no colour.
+- To teach it a new word, add to `COLOURS` or `EFFECTS` and add a case to `lib/disc-style.test.ts`.
+
+Drawing:
+
+- One recipe, two painters. The crate draws discs in GLSL (`DISC_PARS`, `DISC_COLOR` in `crate-scene.ts`); `discPixels()` in `lib/disc-paint.ts` is the same recipe in TypeScript for the catalog. Keep them in step, including the mode numbers (`DISC_MODES` and `MODES`) and the seed (`discSeed(id)`).
+- Splatter (`inkSplatter`): three seeded fans of streaky ink, not dots. One colour means a black base with that ink. With three colours, `parts` says how many are ink (1 or 2), decided by how many colours come before "with" or "w/"; the shader reads it as `uParts`.
+- Colour-in-colour (`inner`): `colors[0]` inside `colors[1]`. Colour-in-colour plus a splatter with three or more colours becomes `sunburst`: the first two colours in patches, the last streaking out from the label.
+- Record page: `discColourLines()` lists every disc of a set (the crate and catalog draw only the first), with a `DiscSwatch` filled by `discFill()`.
+- Catalog sliver (`DiscPeek`): starts as a flat CSS gradient (`discFace`), then a 320px canvas is painted when the card is within about a screen of the viewport and the browser is idle. Painted pixels are cached per style key. Sold records get no disc.
+
+Disc count tags (`lib/disc-count.ts`): "LP", "2×LP", "2×LP + 7″", "12″ EP". The count comes from `disc_formats` quantities, with a fallback to tracklist side letters (two sides per disc); nothing to go on means no tag. They show on Covers (top-right, in the wrapping `.record-cover-tags` row), on Cards (bottom-left), in the crate plate, on the record page Format row and on related covers. Catalog and related covers skip sold records. The "Just in" and price-drop rows and the 404 covers carry no tag.
+
+Touch devices: Cards and Covers lift and turn the disc on hover. Where `(hover: none)` matches, `disc-peek.tsx` watches each cover with one shared IntersectionObserver (the middle 12% of the screen) and sets `.is-turning`. The touch lift is 30px rather than the hover lift of 36%, so the disc stops short of the card above. Under reduced motion the observer is not started and the CSS turn is off. The crate spins coloured discs on every device.
+
+Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes. The crate runs with three's colour management on: lit materials take `new THREE.Color(hex)`, unlit shaders that write straight to the screen use the `raw()` helper, and every colour texture (covers, lettering canvases) is tagged `SRGBColorSpace`. Output is sRGB through `NeutralToneMapping`. The two painters share a recipe, not pixels.
+
+## 6. 3D crate
+
+- `crate.tsx` picks 3D when `WebGL2RenderingContext` exists and the shopper has not asked for reduced motion; otherwise, or if the scene throws (`onUnavailable`), the flat CSS crate stays. Because of that check, `createCrateScene` is always called with `reduceMotion: false` today.
+- `crate-3d.tsx` loads the scene with `import("./crate-scene")`, so three.js (`three` 0.170) is downloaded only when the Crate view opens. `crate-scene.ts` is the only file that imports three.
+- Scene API: `createCrateScene(stage, opts)` returns `update(items, index, fall)`, `pick(clientX, clientY)` and `dispose()`. `CrateItem` is what a sleeve needs (cover URL, initials, sticker lines, tab letter, disc style).
+- Structure: an alpha WebGL renderer with soft shadows, a fixed camera (`CAM`) that leans with the pointer, image light from `RoomEnvironment` plus a shadow-casting key light, a fill and a rim. The crate is built from boards and rails with procedural wood, leather, gold and brass added to three's own materials through `onBeforeCompile`; there are no texture files. Each record is a `Sleeve` (cover, back, edge, optional tab and sticker, a disc mesh). `sync()` keeps `FLIPPED` (5) sleeves in front of the lifted one and `BEHIND` (16) behind; `poseFor()` places them.
+- Cover images: WebGL can only read same-origin (or CORS-enabled) images and the cover host sends no CORS headers. `coverTexture()` in `crate.tsx` therefore asks `getImageProps()` for the `/_next/image` URL and passes that. Never hand the scene a raw remote URL.
+- Texture handling: covers are decoded off the main thread and uploaded with `renderer.initTexture` before first use, fetched a few sleeves ahead (`WARM_AHEAD`, `WARM_BACK`), reference counted, and evicted past `COVER_CACHE_MAX`. A cover that fails falls back to initials.
+- Shader gotchas:
+  - GLSL ES reserves words such as `half` and `patch`. The TypeScript twin uses `half` in `inkSplatter`; the shader names the same value `spread`. Check new variable names when porting from `lib/disc-paint.ts`.
+  - The disc and wood shaders are spliced in with string replaces on three's shader chunks (for example `#include <color_fragment>` and a line inside `lights_physical_fragment`). A replace that finds nothing fails silently, so re-check the crate after any three upgrade.
+  - Disc materials share one program (`customProgramCacheKey`), and there is one material per distinct disc; plain black is shared by all.
+- Performance: the frame loop skips rendering while the stage is off screen or empty; pixel ratio is capped at 2; the shadow map is 1024 on small stages and 2048 otherwise; a new filter or sort restocks the bin instead of animating the shuffle; `dispose()` frees everything and drops the GL context.
+- Keyboard: `crate.tsx` listens for arrow keys, Home and End on `window` while the bin is on screen and no dialog is open. The handler calls `closest` on the event target, so a synthetic key event in a test must be dispatched on an element, not on `window`.
+- `.crate-disc-note` under the 3D bin tells buyers the drawn disc is an approximation and links to the pressing.
+
+## 7. Styling rules
+
+- `app/(shop)/shop.css` is hand-written CSS. Shop components do not use Tailwind utility classes (Tailwind is loaded by `app/globals.css` for the rest of the app). The file is bundled globally, so everything is scoped under `.shop`, the class `ShopFrame` puts on the page root.
+- Design tokens are custom properties declared on `.shop`: colours (`--color-bg`, `--color-text`, `--color-accent`, `--color-accent-2`, the `-100` to `-900` ramps, night surfaces `--color-ink`, `--color-garden`, `--color-sky`), fonts (`--font-heading`, `--font-caps`, `--font-body`, `--font-figures`), spacing (`--space-1` to `--space-8`), radii, shadows, and the wallpaper URLs (`--garden-art`, `--band-art`). Use tokens, not literal values. Canvas code reads the font tokens with `getComputedStyle` (`stageFonts` in `crate-scene.ts`).
+- Specificity gotcha: base rules are written as `.shop <element>` or `.shop .<class>`, which outrank a bare class. The ones that bite: `.shop a` (colour), `.shop dialog` (max-width and max-height reset), `.shop p` and `.shop h1` to `h4` (margins, font), `.shop img`, `.shop .card` (column flex, padding), `.shop .tag` (13px, padding), `.shop .btn`, `.shop .input`.
+  - To win, match or beat them: `.shop a.my-link`, `.shop dialog.my-dialog`, `.shop .my-thing`.
+  - Example in the file: `.record-mini-badge` sets a 10px font size that `.shop .tag` overrides. `.shop-top-shelf-note` is not a `.card` because `.shop .card` would restack it.
+- Fonts (set in `shop-frame.tsx`): IM Fell English for headings (the italic is not preloaded), IM Fell English SC for labels, Alice for body, Libre Caslon Text for figures.
+- Figures: IM Fell and Alice have old-style figures only, so "$15" reads like "$I5". Every dollar amount and disc count uses `--font-figures` (`.record-price`, `.record-prev-price`, `.record-compact-price`, `.record-disc-count`). Digits inside a title set in the heading font go through `withFigures()` (`records/figures.tsx`), which wraps them in `.fig`.
+- Phone rules:
+  - The main break is 640px (`max-width: 640px` and `min-width: 641px`). The buy bar breaks at 760px and the hero at 900px. The same numbers appear in JavaScript (`matchMedia` in `records-client.tsx`, `warm-band-art.tsx`, the garden preload in `shop-hero.tsx`); change them together.
+  - Covers are two to a row; the cover `sizes` hint is `40vw`, matched to the 480 step in `images.imageSizes` (`next.config.ts`).
+  - Touch targets are 44px. Catalog prices go from 19px to 21px.
+  - The phone "reading text" block near the end of the file raises body passages to 15 or 16px. It must stay after the base rules it restates.
+  - Hover effects sit inside `@media (hover: hover)` so a tap leaves nothing stuck.
+- Stacking and overflow:
+  - `.shop-garden` is its own stacking context with `z-index: 1`. Without that z-index the fixed bars inside it (buy bar, bundle bar) would sit under the footer. The hero band and celestial strip are `z-index: 2` so their shadows fall on the wall.
+  - Inside the sheet: letter headings 5, a lifted card 6, a pinned heading 7, fixed bars 40, the sticky filter bar 45, the skip link 60.
+  - Use `overflow: clip`, not `hidden`, on `.shop-garden`; `hidden` breaks the sticky layers.
+  - The garden art is an absolutely positioned track (`.shop-garden-art`) whose sticky `::before` is capped at `min(100vh, 100%)`. Do not pin art to the wall with a negative margin and rely on clipping: iOS Safari drops the clip briefly during a fling. Do not use `background-attachment: fixed` (iOS ignores it).
+- Grid wrapper rule: a grid item defaults to `min-width: auto`, so a `nowrap` row inside it widens the column instead of scrolling. Any grid wrapper around a sideways-scrolling row needs `grid-template-columns: minmax(0, 1fr)` (see `.shop-more-panel`) or `min-width: 0` on the item (see `.shop-controls > *`).
+- Reduced motion is handled in three `prefers-reduced-motion` blocks in `shop.css` plus one in `celestial-motion.css`; new animation needs an entry.
+
+## 8. Brand assets and generators
+
+Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celestial-observatory.png` (1536 by 1024), `midnight-garden.png`. Outputs are committed. All scripts run with plain `node` from the repo root and use `sharp`, which is not a direct dependency (it resolves through Next's install).
+
+| Script | Output |
+| --- | --- |
+| `scripts/brand-images.mjs` | `public/images/brand/logo-*.webp`, `celestial-*.webp` and `.avif`, `garden-*.webp`, `garden-indigo-*.webp` and `.avif`, `logo-share.png`. An optional argument runs only outputs whose name contains it. |
+| `scripts/garden-tone.mjs` | No file of its own: `toneGarden()` re-tones the garden into the hero's indigo for the `garden-indigo-*` outputs. |
+| `scripts/share-card.mjs` | `public/images/brand/share-card.jpg` (1200 by 630), the default link preview set in `layout.tsx`. |
+| `scripts/shop-icons.mjs` | `app/(shop)/icon.png`, `app/(shop)/apple-icon.png`, `public/images/curiouser-invoice-logo.png`. |
+
+- Hero `sizes` rule (`records/celestial-art.tsx`): the hint is `(max-width: 900px) 100vw, 1200px`, not the column width. The column is tall and narrow, so the engraving is scaled by height and drawn about 1,200px wide; a narrower hint serves a file that gets stretched and looks grainy. The source for the hero is `celestial-2304.webp`, enlarged once with Lanczos in `brand-images.mjs`.
+- The garden wall and celestial strip are CSS backgrounds chosen with `image-set()` (AVIF first, WebP fallback), with smaller cuts under 640px. `GardenWall` preloads the wide AVIF; keep its path and media query in step with `shop.css`.
+- Share card: the words are set with Satori (`ImageResponse` imported from Next's compiled `@vercel/og`), because sharp's text rendering only sees installed system fonts. Fonts are fetched once and cached under `node_modules/.cache/`.
+- sharp runs chained operations in a fixed order whatever order they are written in; `shop-icons.mjs` splits its steps into separate pipelines for that reason.
+- Some outputs are generated but not referenced by app code today: the un-toned `garden-1000.webp` and `garden-1536.webp`, `celestial-960.webp`, `logo-720.webp`, `logo-share.png`.
+- Do not overwrite repo assets, `lib/celestial-motion.mjs` or `celestial-motion.css` with files from an outside design handoff. The repo copies were adapted to this layout (crops, star coordinates, timings). Change the source in `assets/brand-source/` and re-run the script.
+
+## 9. Motion
+
+- Hero animation: `records/celestial-art.tsx` mounts `mountCelestialMotion()` from `lib/celestial-motion.mjs` on the hero image; keyframes are in `celestial-motion.css`. It is a slow drift, six star glints and a shooting star, drawn as an SVG overlay in artwork coordinates (1536 by 1024).
+- The overlay stays registered with the image by reading the image's `object-position`. Set the crop only through `--cr-art-position` (in `shop.css`), as two percentages.
+- The controller sets `data-motion` to `running` or `paused`. It pauses when the hero is off screen, the tab is hidden, the shopper pressed the pause button (kept in `localStorage`), or reduced motion is on. It has no timers or render loop.
+- Reduced motion: the CSS turns the drift off and hides the overlay even if JavaScript never runs; the button reads "Motion reduced" and is disabled.
+- Page transitions (`page-transitions.tsx`, "page transitions" block in `shop.css`): each page fades as two layers (`PageLayer`), and a cover lifts between a catalog card and its item page (`CoverTransition`, only for links passing `COVER_LIFT`). A transition name must be unique on a page, so only grid cards and the item page's main image carry it. Reduced motion gets a plain cut.
+- The crate's motion is described in section 6; the disc turn in section 5.
+
+## 10. Google product feed and SEO files
+
+- `/google-feed.xml` (`app/google-feed.xml/route.ts`, pure builders in `lib/google-feed.ts`) is an RSS 2.0 feed with Google's `g:` fields. The path has a dot, so `proxy.ts` leaves it alone and it answers on every host; links inside always point at the shop host.
+- Covers records and posters that are listed, unsold, priced and have an image. Equipment is left out because its shipping is quoted per order and the feed needs a price up front.
+- An item on hold is `out_of_stock` in the feed and `OutOfStock` in the page's JSON-LD (`offer()` in `_item/item-page.tsx`). The feed id is the page's `sku`. Keep the two in agreement.
+- Images: the cover host refuses crawlers that fetch covers directly, so `feedImage()` sends those through the shop's own `/_next/image` route. Photos in storage are linked directly.
+- `validGtin()` drops any barcode that fails the check digit; the item then says `identifier_exists: no`.
+- Shipping block: service, price, packing days and transit days per item. While an away notice is set (`lib/shipping-pause.ts`), `handlingDays()` stretches packing time to the notice's ship day.
+- When the catalog cannot be read the route answers 503 with `Retry-After`, never an empty feed: a product missing from a fetch is removed from Google. Success responses are cached at the CDN for ten minutes.
+- `app/sitemap.ts` and `app/robots.ts` read the request host, so each site serves its own. The shop sitemap lists the five fixed pages and one URL per unsold item (sold items keep their pages but leave the sitemap). `robots.txt` allows everything and points at that host's sitemap.
+- The return-policy numbers (`RETURN_WINDOW_DAYS`, `REFUND_BUSINESS_DAYS` in `lib/records.ts`) feed `/returns`, the footer and item pages; the merchant account's return settings must say the same thing.
+
+## 11. Decisions
+
+- One table for all item kinds: a poster or amplifier flows through the same bundle, request and page code as a record.
+- Client-side filtering over the full list: the server sends the listed catalog once, so filters are instant and live in the URL.
+- Covers is the default view: it is what the server sends and puts several rows on the first screen.
+- On-demand caching for item pages (empty `generateStaticParams`): nothing is built ahead, and repeat visits are served from cache.
+- Sold records keep their pages but never show a price.
+- Disc colours are parsed from pressing notes, with a typed override, rather than stored as colour values: the words are also what the buyer reads.
+- The disc recipe exists twice (GLSL and TypeScript) so the catalog can show discs without loading WebGL.
+- three.js loads only for the Crate view, and only where WebGL 2 and motion are available; everyone else keeps the flat crate.
+- Covers reach WebGL and the product feed through the Next image route, because the cover host allows neither cross-origin reads nor crawlers.
+- Hand-written CSS scoped under `.shop`: the shop has its own look and shares a bundle with a differently themed site.
+- A separate figures font for prices: the display fonts' old-style figures misread at small sizes.
+- Brand images are generated by scripts and committed, including a static share card: nothing is rendered per request.
+- The feed fails loudly (503) rather than sending an empty list.
+- No rating markup for the shop's own reviews.
+
+## 12. Open questions
+
+- Disc colour space in the crate: an older build note says disc colours must reach the shader as plain sRGB hex and must not be linearised. The current scene turns colour management on and builds the uniforms with `new THREE.Color(hex)`, which converts them. The later lit rebuild may have made the old rule obsolete, or crate discs may now differ from the intended colours. Not checked by eye.
+- `content-visibility` on catalog cards: a note says grid cards use it (so off-screen cards measure zero). No such rule exists in `shop.css` today. It may have been removed on purpose or lost.
+- `ShopHero` comment versus CSS: the comment in `records/shop-hero.tsx` describes the copy "on an ivory leaf", while `.shop-hero-band` in `shop.css` draws one night-sky plate. One of the two is out of date.
+- "Last in the file": the comment on the phone reading-text block in `shop.css` says it is last so that it outranks the base rules, but the page-transition rules now follow it. Nothing conflicts today; either the comment or the order could be tidied.
