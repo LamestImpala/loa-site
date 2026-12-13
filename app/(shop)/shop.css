@@ -1988,6 +1988,8 @@ html:has(.shop) {
 .shop .rp-title {
   font-size: clamp(28px, 4vw, 40px);
   margin: 4px 0 var(--space-2);
+  /* One very long word must break, not run under the sheet's edge. */
+  overflow-wrap: break-word;
 }
 .rp-sub {
   font-size: 14px;
@@ -2051,9 +2053,10 @@ html:has(.shop) {
   .rp-buybar-price .record-price {
     font-size: 26px;
   }
+  /* The price column gives way to the two buttons: on a narrow phone the
+     shipping words wrap under the price, never under "+ Bundle". */
   .rp-buybar-ship {
     font-size: 13px;
-    white-space: nowrap;
     color: var(--color-neutral-700);
   }
   .rp-buybar .record-select {
@@ -2061,10 +2064,19 @@ html:has(.shop) {
     min-height: 44px;
     margin-top: 0;
     white-space: nowrap;
+    flex: none;
   }
   .rp-buybar .btn-primary {
     min-height: 44px;
     white-space: nowrap;
+    flex: none;
+  }
+  /* Narrow phones: slimmer buttons, so "+ $6 shipping" keeps its one line. */
+  @media (max-width: 380px) {
+    .rp-buybar .record-select,
+    .rp-buybar .btn-primary {
+      padding-inline: 11px;
+    }
   }
   /* Room under the last of the page, so the bar never covers the footer.
      Keyed to the buy box, not the bar, which comes and goes with scrolling:
@@ -2889,6 +2901,14 @@ html:has(.shop) {
   color: var(--color-neutral-700);
   margin-right: auto;
 }
+/* Clear and Request, one group at the right: alone on a wrapped line they
+   still sit there, Request outermost. */
+.shop-bundle-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
 
 /* — the garden wall — */
 /* The garden and celestial-strip art: WebP for every browser, AVIF (about
@@ -3547,6 +3567,9 @@ html:has(.shop) {
     flex-basis: 100%;
     margin: calc(var(--space-2) * -1) 0 0;
     font-size: 13.5px;
+  }
+  .shop-bundle-actions {
+    flex-basis: 100%;
   }
   .shop-bundle-bar .btn-primary {
     flex: 1 1 auto;

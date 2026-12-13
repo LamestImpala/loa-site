@@ -117,10 +117,16 @@ export function freeShippingRule(): string {
   return `Free record shipping on ${FREE_SHIPPING_MIN} or more records`;
 }
 
-// The deal, the same way. Shown while the deal is on and the bundle is short
-// of it (the buy sheet's hint, and the bundle bar once shipping is free).
+// The deal, the same way. Shown in the bundle bar while the deal is on, the
+// bundle is short of it and shipping is already free.
 export function bundleDealNudge(): string {
   return `${DEAL_PERCENT}% off ${DEAL_MIN_RECORDS} or more records`;
+}
+
+// The same offer in the buy sheet, where it stands alone under a total it
+// has not changed: worded so it cannot be read as already taken off.
+export function bundleDealHint(): string {
+  return `${DEAL_PERCENT}% off when you bundle ${DEAL_MIN_RECORDS} or more records`;
 }
 
 // The line under the bundle bar's total: the free-shipping rule for

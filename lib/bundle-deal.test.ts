@@ -7,6 +7,7 @@ import {
   freeShippingRule,
   bundleDealFor,
   bundleDealLine,
+  bundleDealHint,
   bundleDealNudge,
   formatDollars,
   isBundleDealOn,
@@ -140,7 +141,8 @@ test("bundle deal: buyer wording is plain, with no long dashes or old prices", (
   assert.equal(bundleDealLine(10.7), "Bundle deal: 10% off 4+ records, -$10.70");
   assert.equal(bundleDealLine(12), "Bundle deal: 10% off 4+ records, -$12");
   assert.equal(bundleDealNudge(), "10% off 4 or more records");
-  for (const s of [bundleDealLine(10.7), bundleDealNudge(), DEAL_CREDIT_NOTE]) {
+  assert.equal(bundleDealHint(), "10% off when you bundle 4 or more records");
+  for (const s of [bundleDealLine(10.7), bundleDealNudge(), bundleDealHint(), DEAL_CREDIT_NOTE]) {
     assert.doesNotMatch(s, LONG_DASH, s);
     assert.doesNotMatch(s, /was|reduced|price drop|marked down/i, s);
   }
@@ -197,4 +199,5 @@ test("bundle wording states totals, never what is left to add", () => {
     }
   }
   assert.doesNotMatch(bundleDealNudge(), leftToAdd);
+  assert.doesNotMatch(bundleDealHint(), leftToAdd);
 });

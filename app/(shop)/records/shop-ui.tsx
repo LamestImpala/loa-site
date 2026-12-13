@@ -33,7 +33,7 @@ import { useBundleDealOn } from "../bundle-deal";
 import {
   bundleBarNote,
   bundleDealLine,
-  bundleDealNudge,
+  bundleDealHint,
   formatDollars,
 } from "@/lib/bundle-deal";
 import { withFigures } from "./figures";
@@ -361,13 +361,17 @@ export function BundleBar({
         <span className="shop-bundle-shipnote">{bundleBarNote(b.shippingQuote, dealOn)}</span>
         {/* Request sits at the right, where the item page's buy bar keeps
             "Request to buy": this bar takes that one's place, and a thumb
-            already there must not land on Clear. */}
-        <button type="button" className="btn btn-ghost" onClick={onClear}>
-          Clear
-        </button>
-        <button type="button" className="btn btn-primary" onClick={onRequest}>
-          Request bundle ({records.length})
-        </button>
+            already there must not land on Clear. The two travel as one
+            group, so when the line is too short they wrap together and
+            stay at the right. */}
+        <div className="shop-bundle-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClear}>
+            Clear
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onRequest}>
+            Request bundle ({records.length})
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -738,7 +742,7 @@ export function BuyDialog({
           {quote.deal > 0 ? (
             <p className="shop-dialog-hint shop-dialog-hint-deal">{bundleDealLine(quote.deal)}</p>
           ) : quote.dealShort > 0 && quote.shippingQuote.counts.record > 0 ? (
-            <p className="shop-dialog-hint">{bundleDealNudge()}</p>
+            <p className="shop-dialog-hint">{bundleDealHint()}</p>
           ) : null}
           {pause ? (
             <p className="shop-dialog-hint shop-dialog-hint-pause">
