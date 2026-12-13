@@ -540,10 +540,6 @@ export default function RecordsClient({
           <HeldRequest onRequest={() => setBuySheet({ kind: "single", record: r })} />
         ) : SELLER_INFO.redditUsername ? (
           <>
-            <BundleToggle
-              inBundle={bundle.has(r.id)}
-              onToggle={() => bundle.toggle(r.id)}
-            />
             <button
               type="button"
               className="btn btn-primary btn-block"
@@ -551,6 +547,10 @@ export default function RecordsClient({
             >
               {buyAction(r, selectedRecords).label}
             </button>
+            <BundleToggle
+              inBundle={bundle.has(r.id)}
+              onToggle={() => bundle.toggle(r.id)}
+            />
           </>
         ) : null}
       </>

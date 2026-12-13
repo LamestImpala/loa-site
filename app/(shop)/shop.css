@@ -197,9 +197,13 @@ html:has(.shop) {
   border-color: var(--color-divider);
   --fill: color-mix(in srgb, var(--color-text) 8%, transparent);
 }
+/* The third level of the buying buttons (see .record-select): an action
+   set as underlined text. */
 .shop .btn-ghost {
   color: var(--color-accent);
   padding-inline: var(--space-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .shop .btn-ghost:hover {
   background: color-mix(in srgb, var(--color-accent) 10%, transparent);
@@ -1883,13 +1887,27 @@ html:has(.shop) {
   margin-bottom: var(--space-4);
   color: var(--color-neutral-600);
 }
+/* Three cells: the name, the cover and everything else. Wide screens keep
+   the cover in a left column beside the other two; phones (below) stack
+   them name first. */
 .rp-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: calc(var(--space-8) * 1.25);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "gallery head"
+    "gallery info";
+  gap: var(--space-6) calc(var(--space-8) * 1.25);
   align-items: start;
 }
+.rp-head {
+  grid-area: head;
+}
+.rp-info {
+  grid-area: info;
+}
 .rp-gallery {
+  grid-area: gallery;
   position: sticky;
   top: var(--space-4);
   display: grid;
@@ -1970,6 +1988,8 @@ html:has(.shop) {
 .shop .rp-title {
   font-size: clamp(28px, 4vw, 40px);
   margin: 4px 0 var(--space-2);
+  /* One very long word must break, not run under the sheet's edge. */
+  overflow-wrap: break-word;
 }
 .rp-sub {
   font-size: 14px;
@@ -2015,12 +2035,7 @@ html:has(.shop) {
     inset-inline: 0;
     bottom: 0;
     z-index: 40;
-    background: color-mix(in srgb, var(--color-bg) 94%, transparent);
-    backdrop-filter: blur(8px);
-    border-top: 1px solid var(--color-divider);
-    box-shadow: 0 -6px 24px color-mix(in srgb, var(--color-text) 10%, transparent);
-    padding-block: var(--space-2);
-    padding-bottom: calc(var(--space-2) + env(safe-area-inset-bottom));
+    /* The plate itself is shared with the bundle bar: see .shop-bundle-bar. */
     animation: curiofade 0.2s ease both;
   }
   .rp-buybar-inner {
@@ -2038,9 +2053,10 @@ html:has(.shop) {
   .rp-buybar-price .record-price {
     font-size: 26px;
   }
+  /* The price column gives way to the two buttons: on a narrow phone the
+     shipping words wrap under the price, never under "+ Bundle". */
   .rp-buybar-ship {
     font-size: 13px;
-    white-space: nowrap;
     color: var(--color-neutral-700);
   }
   .rp-buybar .record-select {
@@ -2048,10 +2064,19 @@ html:has(.shop) {
     min-height: 44px;
     margin-top: 0;
     white-space: nowrap;
+    flex: none;
   }
   .rp-buybar .btn-primary {
     min-height: 44px;
     white-space: nowrap;
+    flex: none;
+  }
+  /* Narrow phones: slimmer buttons, so "+ $6 shipping" keeps its one line. */
+  @media (max-width: 380px) {
+    .rp-buybar .record-select,
+    .rp-buybar .btn-primary {
+      padding-inline: 11px;
+    }
   }
   /* Room under the last of the page, so the bar never covers the footer.
      Keyed to the buy box, not the bar, which comes and goes with scrolling:
@@ -2076,11 +2101,6 @@ html:has(.shop) {
     inset-inline: 0;
     bottom: 0;
     z-index: 40;
-    background: color-mix(in srgb, var(--color-bg) 94%, transparent);
-    backdrop-filter: blur(8px);
-    border-top: 1px solid var(--color-accent-2-300);
-    box-shadow: 0 -6px 24px color-mix(in srgb, var(--color-text) 10%, transparent);
-    padding-block: 10px;
     animation: rp-buybar-rise 0.25s ease both;
   }
   .rp-buybar.is-desk .rp-buybar-inner {
@@ -2426,9 +2446,23 @@ html:has(.shop) {
   line-height: 1.25;
 }
 @media (max-width: 760px) {
+  /* Name, then cover, then the rest: the first screen says which record
+     this is, with the cover right under it. */
   .rp-top {
-    grid-template-columns: 1fr;
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      "head"
+      "gallery"
+      "info";
+    gap: var(--space-4);
+  }
+  .rp-info {
+    margin-top: var(--space-2);
+  }
+  .shop .rp-title {
+    font-size: 30px;
+    line-height: 1.12;
   }
   .rp-gallery {
     position: static;
@@ -2772,6 +2806,13 @@ html:has(.shop) {
 }
 
 /* — bundle (multi-record) selection — */
+/* The buying buttons are one family of three levels, the same wherever they
+   appear (cards, crate, item page, the bars pinned to the bottom):
+   1. Request: the filled burgundy .btn-primary;
+   2. Add to bundle: this button, the same plate and type as .btn with a
+      burgundy outline in place of the fill;
+   3. Clear, Remove: underlined text (.btn-ghost, .record-select-remove).
+   Stacked, Request comes first; in a row it sits at the right. */
 .record-select {
   width: 100%;
   margin-top: var(--space-2);
@@ -2780,19 +2821,21 @@ html:has(.shop) {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-weight: 400;
-  font-size: 14px;
+  font-size: 15px;
+  letter-spacing: 0.01em;
   line-height: 1.2;
-  color: var(--color-text);
-  background: transparent;
-  border: 1px dashed var(--color-divider);
-  padding: var(--space-2) calc(var(--space-3) * 1.2);
+  color: var(--color-accent);
+  background: var(--color-bg);
+  border: 1px solid var(--color-accent);
+  padding: 9px 16px;
   border-radius: var(--radius-sm);
 }
-.record-select:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
+@media (hover: hover) {
+  .record-select:hover {
+    background: var(--color-accent-100);
+  }
 }
 /* In the bundle: a quiet, tinted state. The filled maroon belongs to the
    "Request" button beside it, and two filled buttons read as one choice. */
@@ -2801,9 +2844,10 @@ html:has(.shop) {
   border: 1px solid var(--color-accent-300);
   color: var(--color-accent-800);
 }
-.record-select.is-selected:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent-800);
+@media (hover: hover) {
+  .record-select.is-selected:hover {
+    border-color: var(--color-accent);
+  }
 }
 .record-select-remove {
   margin-left: var(--space-2);
@@ -2819,17 +2863,24 @@ html:has(.shop) {
 .shop-main:has(+ .shop-bundle-bar) {
   padding-bottom: calc(var(--space-8) * 3);
 }
+/* The bars pinned to the bottom of the screen are one plate: the bundle bar
+   here and the item page's buy bar (.rp-buybar), which it replaces once the
+   bundle has something in it. Same paper, same gold rule along the top, same
+   shadow and padding, so the swap reads as one bar changing its contents. */
+.shop-bundle-bar,
+.rp-buybar {
+  background: color-mix(in srgb, var(--color-bg) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--color-accent-2);
+  box-shadow: 0 -6px 24px color-mix(in srgb, var(--color-text) 10%, transparent);
+  padding-block: 10px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+}
 .shop-bundle-bar {
   position: fixed;
   inset-inline: 0;
   bottom: 0;
   z-index: 40;
-  background: color-mix(in srgb, var(--color-bg) 92%, transparent);
-  backdrop-filter: blur(8px);
-  border-top: 1px solid var(--color-divider);
-  box-shadow: 0 -6px 24px color-mix(in srgb, var(--color-text) 10%, transparent);
-  padding-block: var(--space-3);
-  padding-bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
 }
 .shop-bundle-inner {
   display: flex;
@@ -2849,6 +2900,14 @@ html:has(.shop) {
   font-size: 13px;
   color: var(--color-neutral-700);
   margin-right: auto;
+}
+/* Clear and Request, one group at the right: alone on a wrapped line they
+   still sit there, Request outermost. */
+.shop-bundle-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
 /* — the garden wall — */
@@ -3502,15 +3561,25 @@ html:has(.shop) {
   .shop-bundle-summary {
     flex-basis: 100%;
   }
-  /* Its own line under the total: "Add 1 more record for free record
-     shipping" matters most where most browsing happens. */
+  /* Its own line under the total: "Free record shipping on 3 or more
+     records" matters most where most browsing happens. */
   .shop-bundle-shipnote {
     flex-basis: 100%;
     margin: calc(var(--space-2) * -1) 0 0;
     font-size: 13.5px;
   }
+  .shop-bundle-actions {
+    flex-basis: 100%;
+  }
   .shop-bundle-bar .btn-primary {
     flex: 1 1 auto;
+  }
+  /* Touch targets: every buying button, in a card, on the item page and in
+     the bundle bar (the buy bar sets its own at its 760px break). */
+  .shop .btn-block,
+  .record-select,
+  .shop-bundle-bar .btn {
+    min-height: 44px;
   }
   .shop-main:has(+ .shop-bundle-bar) {
     padding-bottom: calc(var(--space-8) * 5);
@@ -4342,6 +4411,7 @@ html:has(.shop) {
   .shop-drop-chip,
   .shop-policy-note,
   .rp-sub,
+  .rp-gallery-caption,
   .rp-buy-note,
   .rp-related-title {
     font-size: 15px;

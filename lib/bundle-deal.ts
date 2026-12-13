@@ -108,28 +108,46 @@ export function bundleDealLine(amount: number): string {
   return `Bundle deal: ${DEAL_PERCENT}% off ${DEAL_MIN_RECORDS}+ records, -${formatDollars(amount)}`;
 }
 
-// The nudge toward the deal, in the style of the free-shipping one.
-export function bundleDealNudge(short: number): string {
-  return `Add ${short} more record${short === 1 ? "" : "s"} for ${DEAL_PERCENT}% off`;
+// What a bundle has to reach, said as totals ("on 3 or more records"), never
+// as what is left to add: "Add 2 more records" beside a bundle of one was
+// read as "2 or more ship free". The same "N or more" wording as the buying
+// strip and the terms (buying-terms.tsx, SELLER_INFO), so the shop says the
+// rule one way everywhere.
+export function freeShippingRule(): string {
+  return `Free record shipping on ${FREE_SHIPPING_MIN} or more records`;
 }
 
-// The line under the bundle bar's total: the free-shipping nudge for
-// records, the deal nudge while the deal is on, and how posters and
-// equipment ship.
+// The deal, the same way. Shown in the bundle bar while the deal is on, the
+// bundle is short of it and shipping is already free.
+export function bundleDealNudge(): string {
+  return `${DEAL_PERCENT}% off ${DEAL_MIN_RECORDS} or more records`;
+}
+
+// The same offer in the buy sheet, where it stands alone under a total it
+// has not changed: worded so it cannot be read as already taken off.
+export function bundleDealHint(): string {
+  return `${DEAL_PERCENT}% off when you bundle ${DEAL_MIN_RECORDS} or more records`;
+}
+
+// The line under the bundle bar's total: the free-shipping rule for
+// records, the deal while it is on, and how posters and equipment ship.
 export function bundleBarNote(q: ShippingQuote, dealOn = false): string {
   const parts: string[] = [];
   const n = q.counts.record;
-  const toFree = FREE_SHIPPING_MIN - n;
-  const toDeal = DEAL_MIN_RECORDS - n;
+  const freeShipping = n >= FREE_SHIPPING_MIN;
+  const dealReached = n >= DEAL_MIN_RECORDS;
   const onlyRecords = n > 0 && q.counts.poster === 0 && q.counts.gear === 0;
   if (n > 0) {
-    if (toFree > 0) {
-      const ship = `Add ${toFree} more record${toFree === 1 ? "" : "s"} for free record shipping`;
-      parts.push(dealOn ? `${ship}, ${toDeal} more for ${DEAL_PERCENT}% off` : ship);
+    if (!freeShipping) {
+      parts.push(
+        dealOn
+          ? `${freeShippingRule()}, ${DEAL_PERCENT}% off ${DEAL_MIN_RECORDS} or more`
+          : freeShippingRule()
+      );
     } else if (!dealOn) {
       parts.push(onlyRecords ? "Free shipping unlocked" : "Records ship free");
-    } else if (toDeal > 0) {
-      parts.push(onlyRecords ? "Free shipping unlocked" : "Records ship free", bundleDealNudge(toDeal));
+    } else if (!dealReached) {
+      parts.push(onlyRecords ? "Free shipping unlocked" : "Records ship free", bundleDealNudge());
     } else {
       parts.push(
         onlyRecords

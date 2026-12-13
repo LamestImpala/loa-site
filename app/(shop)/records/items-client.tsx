@@ -368,10 +368,6 @@ export default function ItemsClient({
           <HeldRequest onRequest={() => setBuySheet({ kind: "single", record: r })} />
         ) : (
           <>
-            <BundleToggle
-              inBundle={bundle.has(r.id)}
-              onToggle={() => bundle.toggle(r.id)}
-            />
             <button
               type="button"
               className="btn btn-primary btn-block"
@@ -379,6 +375,10 @@ export default function ItemsClient({
             >
               {buyAction(r, bundle.selectedRecords).label}
             </button>
+            <BundleToggle
+              inBundle={bundle.has(r.id)}
+              onToggle={() => bundle.toggle(r.id)}
+            />
           </>
         )}
       </>
