@@ -359,11 +359,14 @@ export function BundleBar({
           {dealPhrase(b.deal)} <strong>= {formatDollars(b.total)}</strong>
         </span>
         <span className="shop-bundle-shipnote">{bundleBarNote(b.shippingQuote, dealOn)}</span>
-        <button type="button" className="btn btn-primary" onClick={onRequest}>
-          Request bundle ({records.length})
-        </button>
+        {/* Request sits at the right, where the item page's buy bar keeps
+            "Request to buy": this bar takes that one's place, and a thumb
+            already there must not land on Clear. */}
         <button type="button" className="btn btn-ghost" onClick={onClear}>
           Clear
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onRequest}>
+          Request bundle ({records.length})
         </button>
       </div>
     </div>
@@ -735,7 +738,7 @@ export function BuyDialog({
           {quote.deal > 0 ? (
             <p className="shop-dialog-hint shop-dialog-hint-deal">{bundleDealLine(quote.deal)}</p>
           ) : quote.dealShort > 0 && quote.shippingQuote.counts.record > 0 ? (
-            <p className="shop-dialog-hint">{bundleDealNudge(quote.dealShort)}</p>
+            <p className="shop-dialog-hint">{bundleDealNudge()}</p>
           ) : null}
           {pause ? (
             <p className="shop-dialog-hint shop-dialog-hint-pause">

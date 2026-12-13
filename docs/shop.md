@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-12 (branch claude/bundle-deal)
+Last checked against the code: 2026-12-13 (branch claude/astra-polish)
 
 ## 1. What the storefront is
 
@@ -96,6 +96,7 @@ The storefront's own filtering lives in `lib/record-info.ts` and `records/record
 - Bundle candidates go to the browser inside the page, so `forBundle()` trims them to `BUNDLE_FIELDS`. Add a field there only if the bundle UI reads it.
 - Every column in `LIST_COLUMNS` or `PAGE_COLUMNS` must be granted to the anon role in a migration or the whole query fails. Newer optional columns (`disc_colors`, `top_shelf`, and `disc_formats` for the catalog) are read in their own queries that return empty on error.
 - One URL per item: `idFromSlug` reads the leading id; a stale slug or the wrong kind prefix gets `permanentRedirect` to `itemPath(r)`. A missing or unlisted item calls `notFound()` (`records/not-found.tsx`).
+- Layout (`.rp-top`): three grid cells, the name (`.rp-head`), the cover (`.rp-gallery`) and everything else (`.rp-info`). On wide screens the cover is a sticky left column beside the other two. At 760px and under they stack name, cover, rest, so the first screen of a phone says which record it is. The name comes first in the HTML at every width.
 - Buy box (`RecordBuyBox`): three states, sold, on hold (`HeldRequest`), or buyable. The bundle lives in `localStorage` (`cr_bundle`, `useBundle` in `shop-ui.tsx`) and is shared across pages and tabs; sold and held items fall out of it.
 - Weekend bundle deal (rules in `docs/orders-and-shipping.md`): the shop frame reads `settings.bundle_deal` and hands it down by context (`bundle-deal.tsx`). Whether it is on is decided in the browser from today's date in Phoenix, checked once a minute, so a cached page stops offering it at midnight; the server render never shows it. The bundle bar's total and note, and the bundle buy sheet's total, deal line and nudge, come from `bundleBreakdown(items, 0, dealOn)` and `bundleBarNote()`. A single-record sheet never gets it.
 - Buy bar (`.rp-buybar`): one component for both widths. On phones (760px and under) it shows whenever the in-page button is out of view, and "out of view" is the starting assumption so the server HTML already has it. On wider screens it gets `.is-desk` only after the observer's first answer, and steps aside when a `.rp-related` section or the footer is within 96px of the bottom of the screen. It hides while the bundle has items (`BundleBar` takes the slot). The end check watches what is on screen rather than "scrolled past", because an IntersectionObserver gets no callback when a target jumps past the viewport without crossing it.
@@ -185,6 +186,9 @@ Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes.
   - a sold item reads "Sold: gone down the rabbit hole" (`records-client.tsx`, `items-client.tsx`, `crate.tsx`, `_item/item-client.tsx`);
   - the crate's random related pick is "Down the rabbit hole" (`crate.tsx`);
   - stock is "on the shelf": "Just in", "Newest on the shelves", "More from the shelves", and the 404's "That one isn't on the shelf." (`shop-not-found.tsx`).
+- Buying buttons are one family of three levels, the same on cards, the crate, the item page and both fixed bars (comment above `.record-select` in `shop.css`): Request is the filled burgundy `.btn-primary`; Add to bundle (`.record-select`, `BundleToggle`) is the same plate and type with a burgundy outline; Clear and Remove are underlined text (`.btn-ghost`, `.record-select-remove`). Stacked, Request comes first; in a row it sits at the right. The Covers card keeps its round plus.
+- The two bars fixed to the bottom of the screen, the item page's buy bar (`.rp-buybar`) and the bundle bar (`.shop-bundle-bar`), share one plate (paper, gold top rule, shadow, padding) in a single rule, because one replaces the other. Request stays at the right in both, so a thumb resting on "Request to buy" does not land on Clear after the swap.
+- Shipping and deal thresholds are written as totals in the "N or more" form everywhere: "free on 3 or more" in the strip and terms, "Free record shipping on 3 or more records" in the bundle bar (`freeShippingRule()`, `bundleBarNote()` in `lib/bundle-deal.ts`), "Shipping is free on 3 or more records." on the item page, "10% off 4 or more records" for the deal (`bundleDealNudge()`). No shop text counts what is left to add.
 - Plain wording is used where a buyer must not misread: the hold note is "On hold: pending sale to another buyer" (`HeldRequest` in `shop-ui.tsx`), and prices, grades, shipping and returns are stated literally.
 - Names: a card writes artist over title on two lines (`StackedName` in `records/stacked-name.tsx`). Everywhere else in shop text (page titles, alt text, captions, labels read by screen readers, email subjects) the name is one line from `itemName()` in `lib/items.ts`, joined with ` · `.
 - Text shown to buyers uses no long dashes. The one exception is the itemized item lines (`bundleBreakdown()` in `lib/records.ts`, and the single-item request message in `shop-ui.tsx`), which keep ` — ` between fields because the admin's parser splits on it (`lib/order-parse.ts`; see "Message line format" in `docs/email.md`).
@@ -243,6 +247,9 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - One established look: the engraved emblem and the two engravings, IM Fell and Alice with Caslon figures, the ivory sheet with its double gold rule, and the ivory, indigo, burgundy and gold palette in `shop.css` ("Look and wording" in section 7). New shop work keeps it and uses the existing tokens instead of adding colours or typefaces.
 - Names are stacked on cards and written on one line with ` · ` elsewhere (`StackedName`, `itemName()`); the only shop text that joins artist and title with a long dash is the itemized item lines the parser reads.
 - The 404 for an unknown address is a global file rendered on the server, not a catch-all route (section 1).
+- On a phone the item's name sits above its cover: a buyer arriving from a shared link could see the cover and the buy bar but not which pressing it was.
+- Thresholds are stated as totals, not as what is left to add: "Add 2 more records for free record shipping", shown beside a bundle of one, was read as "2 or more ship free".
+- Add to bundle is a solid outlined button, not a dashed one: the dashed border read as switched off.
 - A separate figures font for prices: the display fonts' old-style figures misread at small sizes.
 - Brand images are generated by scripts and committed, including a static share card: nothing is rendered per request.
 - The feed fails loudly (503) rather than sending an empty list.

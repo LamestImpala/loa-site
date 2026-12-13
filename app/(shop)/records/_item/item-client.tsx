@@ -145,7 +145,7 @@ export function RecordBuyBox({
     kind === "record"
       ? countWithThis >= FREE_SHIPPING_MIN
         ? `Ships free with the ${othersInBundle} other record${othersInBundle === 1 ? "" : "s"} in your bundle.`
-        : `+ $${SHIPPING_PER_PARCEL} USPS Media Mail. Bundle ${FREE_SHIPPING_MIN - countWithThis} more and shipping is free.`
+        : `+ $${SHIPPING_PER_PARCEL} USPS Media Mail. Shipping is free on ${FREE_SHIPPING_MIN} or more records.`
       : kind === "poster"
         ? othersInBundle > 0
           ? `Rolls into the same $${POSTER_TUBE_RATE} tube as the ${othersInBundle} other poster${othersInBundle === 1 ? "" : "s"} in your bundle, so no extra shipping.`

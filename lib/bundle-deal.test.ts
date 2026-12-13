@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   DEAL_CREDIT_NOTE,
   bundleBarNote,
+  freeShippingRule,
   bundleDealFor,
   bundleDealLine,
   bundleDealNudge,
@@ -138,9 +139,8 @@ test("bundle breakdown: a credit on top of the deal is capped at what's left", (
 test("bundle deal: buyer wording is plain, with no long dashes or old prices", () => {
   assert.equal(bundleDealLine(10.7), "Bundle deal: 10% off 4+ records, -$10.70");
   assert.equal(bundleDealLine(12), "Bundle deal: 10% off 4+ records, -$12");
-  assert.equal(bundleDealNudge(1), "Add 1 more record for 10% off");
-  assert.equal(bundleDealNudge(3), "Add 3 more records for 10% off");
-  for (const s of [bundleDealLine(10.7), bundleDealNudge(1), DEAL_CREDIT_NOTE]) {
+  assert.equal(bundleDealNudge(), "10% off 4 or more records");
+  for (const s of [bundleDealLine(10.7), bundleDealNudge(), DEAL_CREDIT_NOTE]) {
     assert.doesNotMatch(s, LONG_DASH, s);
     assert.doesNotMatch(s, /was|reduced|price drop|marked down/i, s);
   }
@@ -153,27 +153,28 @@ test("money: whole dollars stay whole, anything else shows cents", () => {
   assert.equal(formatDollars(0), "$0");
 });
 
-test("bundle bar note: unchanged while the deal is off", () => {
+test("bundle bar note: the free-shipping rule while the deal is off", () => {
   const note = (prices: number[], extra: ReturnType<typeof item>[] = []) =>
     bundleBarNote(shippingFor([...recs(...prices), ...extra]));
-  assert.equal(note([10]), "Add 2 more records for free record shipping");
-  assert.equal(note([10, 10]), "Add 1 more record for free record shipping");
+  assert.equal(freeShippingRule(), "Free record shipping on 3 or more records");
+  assert.equal(note([10]), "Free record shipping on 3 or more records");
+  assert.equal(note([10, 10]), "Free record shipping on 3 or more records");
   assert.equal(note([10, 10, 10]), "Free shipping unlocked");
   assert.equal(note([10, 10, 10, 10]), "Free shipping unlocked");
   assert.equal(note([10, 10, 10], [item(40, "poster")]), "Records ship free · $12 tube covers every poster");
   assert.equal(note([], [item(400, "gear")]), "Equipment shipping quoted after you request");
 });
 
-test("bundle bar note: nudges toward the deal while it's on", () => {
+test("bundle bar note: names the deal while it's on", () => {
   const note = (prices: number[], extra: ReturnType<typeof item>[] = []) =>
     bundleBarNote(shippingFor([...recs(...prices), ...extra]), true);
-  assert.equal(note([10]), "Add 2 more records for free record shipping, 3 more for 10% off");
-  assert.equal(note([10, 10]), "Add 1 more record for free record shipping, 2 more for 10% off");
-  assert.equal(note([10, 10, 10]), "Free shipping unlocked · Add 1 more record for 10% off");
+  assert.equal(note([10]), "Free record shipping on 3 or more records, 10% off 4 or more");
+  assert.equal(note([10, 10]), "Free record shipping on 3 or more records, 10% off 4 or more");
+  assert.equal(note([10, 10, 10]), "Free shipping unlocked · 10% off 4 or more records");
   assert.equal(note([10, 10, 10, 10]), "Free shipping and 10% off unlocked");
   assert.equal(
     note([10, 10, 10], [item(40, "poster")]),
-    "Records ship free · Add 1 more record for 10% off · $12 tube covers every poster",
+    "Records ship free · 10% off 4 or more records · $12 tube covers every poster",
     "a poster doesn't make the fourth"
   );
   assert.equal(
@@ -182,4 +183,18 @@ test("bundle bar note: nudges toward the deal while it's on", () => {
   );
   assert.equal(note([], [item(40, "poster")]), "$12 tube covers every poster", "no deal talk for posters alone");
   for (const n of [[10], [10, 10, 10], [10, 10, 10, 10]]) assert.doesNotMatch(note(n), LONG_DASH);
+});
+
+// A buyer with one record in the bundle read "Add 2 more records for free
+// record shipping" as "2 or more ship free". The notes state the total a
+// bundle has to reach and never count what is left to add.
+test("bundle wording states totals, never what is left to add", () => {
+  const leftToAdd = /\bAdd\b|\d+ more\b/;
+  for (const dealOn of [false, true]) {
+    for (const n of [1, 2, 3, 4]) {
+      const text = bundleBarNote(shippingFor(recs(...Array(n).fill(10))), dealOn);
+      assert.doesNotMatch(text, leftToAdd, text);
+    }
+  }
+  assert.doesNotMatch(bundleDealNudge(), leftToAdd);
 });

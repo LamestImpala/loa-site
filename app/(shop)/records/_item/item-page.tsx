@@ -422,24 +422,28 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
             ) : null}
           </nav>
 
+          {/* The name is its own grid cell (shop.css: .rp-top), so a phone
+              can set it above the cover while a wide screen keeps it at the
+              head of the right-hand column. A buyer who lands from a shared
+              link reads what the record is before anything else. */}
           <div className="rp-top">
+            <header className="rp-head">
+              <p className="rp-artist">
+                <Link href={`${listPath}?q=${encodeURIComponent(r.artist)}`}>
+                  {cleanDiscogsName(r.artist)}
+                </Link>
+              </p>
+              <h1 className="rp-title">{withFigures(r.title)}</h1>
+              <p className="rp-sub">
+                {actualKind === "record"
+                  ? [spec.year, spec.label, r.collection].filter(Boolean).join(" · ")
+                  : itemSubtitle(r)}
+              </p>
+            </header>
+
             <RecordGallery record={r} />
 
             <div className="rp-info">
-              <header className="rp-head">
-                <p className="rp-artist">
-                  <Link href={`${listPath}?q=${encodeURIComponent(r.artist)}`}>
-                    {cleanDiscogsName(r.artist)}
-                  </Link>
-                </p>
-                <h1 className="rp-title">{withFigures(r.title)}</h1>
-                <p className="rp-sub">
-                  {actualKind === "record"
-                    ? [spec.year, spec.label, r.collection].filter(Boolean).join(" · ")
-                    : itemSubtitle(r)}
-                </p>
-              </header>
-
               {topShelf ? (
                 <p className="rp-top-shelf">
                   <span className="tag tag-top-shelf">{TOP_SHELF_LABEL}</span>{" "}

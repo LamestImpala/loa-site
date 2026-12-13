@@ -430,10 +430,6 @@ export default function Crate({
           <HeldRequest onRequest={() => onBuy(current)} />
         ) : SELLER_INFO.redditUsername ? (
           <>
-            <BundleToggle
-              inBundle={picked}
-              onToggle={() => onToggleBundle(current.id)}
-            />
             <button
               type="button"
               className="btn btn-primary btn-block"
@@ -441,6 +437,10 @@ export default function Crate({
             >
               {buyLabel?.(current) ?? "Request to buy"}
             </button>
+            <BundleToggle
+              inBundle={picked}
+              onToggle={() => onToggleBundle(current.id)}
+            />
           </>
         ) : null}
 
