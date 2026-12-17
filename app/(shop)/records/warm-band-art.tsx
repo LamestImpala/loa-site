@@ -2,8 +2,9 @@
 
 import { useEffect } from "react";
 
-// The pages with the hero (Records, Posters, Equipment) draw the sky from
-// the hero's own image. The pages a shopper goes to next (a record, the
+// Posters and Equipment draw the sky from their title band's own image,
+// and the Records home page (keyhole-hero.tsx) has no sky at all. The
+// pages a shopper goes to next (a record, the
 // reviews, returns) draw a thin strip of it from a separate file, a CSS
 // background the browser only asks for once the new page is on screen, so
 // the strip showed bare navy for a moment after every click. Once the page

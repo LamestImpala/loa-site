@@ -20,9 +20,10 @@ function preloadGarden() {
   });
 }
 
-// The title band shared by Records, Posters and Equipment: the emblem and a
-// few lines of copy on an ivory leaf at left, a strip of the
-// celestial-observatory engraving at right (on top, on phones). It is a
+// The title band shared by Posters and Equipment (the Records home page
+// has its own title page, keyhole-hero.tsx): the emblem and a few lines of
+// copy on the night sky at left, a strip of the celestial-observatory
+// engraving at right (on top, on phones). It is a
 // band, not a title page, so the listings start on the first screen; the
 // introduction and buying terms sit under them (buying-terms.tsx). The
 // emblem stays off the art, which is too busy (moon, armillary, rabbit) to

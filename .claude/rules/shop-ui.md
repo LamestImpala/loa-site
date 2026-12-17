@@ -22,7 +22,7 @@ paths:
 - No third-party origins. The content security policy (`contentSecurityPolicy()` in `lib/security-headers.ts`) allows scripts, styles, fonts and connections from the site itself (plus the database host for connections), and images only from the listed hosts. Do not load a script, stylesheet, font, embed or tracker from another site; fonts come through `next/font` and covers through `/_next/image`.
 - Buyer-facing text uses no long dashes, except the itemized request lines, which keep ` — ` because `lib/order-parse.ts` splits on it. Do not change that separator or the `Media:` / `Sleeve:` / `Cond:` wording without changing the parser and its tests.
 - A card stacks artist over title (`StackedName`); every other shop text writes the name with `itemName()` from `lib/items.ts`.
-- Keep the established look (ivory page, indigo ink, burgundy actions, gold rules; IM Fell, Alice and Caslon figures) and the themed wording already in use ("Drink me" for a price drop, "Sold: gone down the rabbit hole"). Use the existing tokens; do not add colours or typefaces.
+- Keep the established look (ivory page, indigo ink, burgundy actions, gold rules; IM Fell, Alice and Caslon figures) and the themed wording already in use ("Drink me" for a price drop, "Sold: gone down the rabbit hole"). Use the existing tokens; do not add colours or typefaces. The one exception is the home page hero (`.shop-keyhole`), which has its own navy, ivory and gold and a system sans-serif for small text.
 - Before opening a pull request, check the page at 1440px and 390px wide and with reduced motion on; measure speed on a production build, not `next dev` (`docs/testing-and-deploy.md`).
 
 Full detail: `docs/shop.md`.

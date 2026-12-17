@@ -28,6 +28,10 @@ const nextConfig: NextConfig = {
     // AVIF first: about a third smaller than WebP for the covers and the
     // hero engraving, which matters on a slow phone. WebP for the rest.
     formats: ["image/avif", "image/webp"],
+    // 90 is for the home page's keyhole illustration alone
+    // (keyhole-hero.tsx): at the default 75 the record's fine grooves and
+    // the painted detail went soft. Everything else stays at 75.
+    qualities: [75, 90],
     // The default steps plus 480: catalog covers on a 3x phone draw at
     // ~460 device px, and the next default step up is 640.
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384, 480],
