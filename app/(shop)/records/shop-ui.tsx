@@ -23,6 +23,7 @@ import {
   shippingFor,
   type ShippingQuote,
   itemName,
+  SHIP_TO_RULE,
 } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import { notCounted } from "@/lib/no-track";
@@ -797,7 +798,7 @@ export function BuyDialog({
                       ? "If the other sale falls through, I write to tell you it’s yours."
                       : "I put it on hold for you and reply, usually within a day."}
                   </li>
-                  <li>You pay a PayPal invoice. I cover the fee.</li>
+                  <li>You pay a PayPal invoice. I cover the fee. {SHIP_TO_RULE}</li>
                   <li>
                     {items.every((r) => kindOf(r) === "record")
                       ? "It ships in a proper LP mailer, and the tracking number comes by email."

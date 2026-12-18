@@ -244,3 +244,13 @@ test("pending sale: the buyer is told they're waiting, the admin who has what", 
   assert.match(admin.text, /On hold for this buyer for 48 hours: [^.]*Ege Bamyasi\./);
   assert.match(admin.text, /Another buyer asked first: [^.]*Neu! 2\./);
 });
+
+test("buyer confirmation: says the order ships only to the address on the PayPal payment", () => {
+  const rule = "I ship only to the address on your PayPal payment, so check it before you pay.";
+  const m = buyerConfirmationEmail({ ...args, held: args.items });
+  assert.ok(m.text.includes(rule));
+  assert.ok(m.html.includes(rule));
+  // Nothing to pay yet, so nothing about the payment either.
+  const waiting = buyerConfirmationEmail({ ...args, pending: args.items });
+  assert.ok(!waiting.text.includes(rule));
+});

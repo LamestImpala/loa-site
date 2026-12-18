@@ -1,7 +1,7 @@
 // node --test lib/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bundleBreakdown } from "./records.ts";
+import { SELLER_INFO, bundleBreakdown } from "./records.ts";
 
 const item = (price: number, listed?: number) => ({
   artist: "A",
@@ -32,4 +32,11 @@ test("bundle breakdown: a credit comes off the subtotal, never past it or below 
   assert.equal(bundleBreakdown(two, 80).credit, 50, "capped at the subtotal");
   assert.equal(bundleBreakdown(two, 80).total, 6, "shipping still due");
   assert.equal(bundleBreakdown(two, -5).credit, 0);
+});
+
+test("the payment terms say an order ships only to the address on the PayPal payment", () => {
+  assert.equal(
+    SELLER_INFO.payment,
+    "PayPal Goods & Services (invoice sent after claim). I cover the fee. I ship only to the address on your PayPal payment, so check it before you pay."
+  );
 });

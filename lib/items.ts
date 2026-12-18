@@ -148,6 +148,15 @@ export const RECORDS_PER_PARCEL = 3;
 export const FREE_SHIPPING_MIN = 3;
 export const POSTER_TUBE_RATE = 12;
 
+// Where an order goes. The shop never asks for a postal address of its own:
+// an order ships to the one on the buyer's PayPal payment and to no other.
+// The buy sheet, the confirmation email, the invoice message and the buying
+// terms say it in these words; the invoice says it about "this payment".
+export const SHIP_TO_RULE =
+  "I ship only to the address on your PayPal payment, so check it before you pay.";
+export const SHIP_TO_RULE_ON_INVOICE =
+  "I ship only to the address on this payment, so please check it before you pay. I can't send to a different address afterwards.";
+
 export function combinedShipping(count: number): number {
   if (count <= 0) return 0;
   if (count >= FREE_SHIPPING_MIN) return 0;

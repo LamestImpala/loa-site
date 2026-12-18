@@ -7,7 +7,13 @@
 
 import type { ShipTo } from "./supabase.ts";
 import type { ItemKind } from "./supabase.ts";
-import { FREE_SHIPPING_MIN, POSTER_TUBE_RATE, SHIPPING_PER_PARCEL, countKinds } from "./items.ts";
+import {
+  FREE_SHIPPING_MIN,
+  POSTER_TUBE_RATE,
+  SHIPPING_PER_PARCEL,
+  SHIP_TO_RULE_ON_INVOICE,
+  countKinds,
+} from "./items.ts";
 
 const PAYPAL_ENVS: Record<string, string> = {
   sandbox: "https://api-m.sandbox.paypal.com",
@@ -74,10 +80,11 @@ const INVOICER = {
     "https://pics.paypal.com/00/s/NjQ3YjkyYmUtNDJhNS00NjI3LTk4NDYtYmFiYWIzNzBjYmYw/file.PNG",
 };
 
-// Terms on the invoice, one sentence per kind of item it carries.
+// Terms on the invoice: where it ships first, because this is the page the
+// buyer picks the address on, then one sentence per kind of item it carries.
 export function invoiceTerms(items: { kind?: ItemKind | null }[]): string {
   const n = countKinds(items);
-  const parts: string[] = [];
+  const parts: string[] = [SHIP_TO_RULE_ON_INVOICE];
   if (n.record || (!n.poster && !n.gear)) {
     parts.push(
       "All records are graded to the Goldmine standard. Media and sleeve grades are listed per item. " +
