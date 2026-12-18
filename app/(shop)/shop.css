@@ -536,7 +536,8 @@ html:has(.shop) {
 /* Rule under the nav, under the hero and over the footer: a midnight band
    between two antique-gold hairlines, like the border of an engraved plate. */
 .shop-rule,
-.shop-hero-band::after {
+.shop-hero-band::after,
+.shop-keyhole::after {
   height: 7px;
   background:
     linear-gradient(var(--color-accent-2), var(--color-accent-2)) top / 100% 1px
@@ -893,33 +894,7 @@ html:has(.shop) {
   src: local("Times New Roman Italic"), local("TimesNewRomanPS-ItalicMT");
   size-adjust: 84%;
 }
-/* The seller in two sentences, from "About the seller" in the footer. */
-.shop-hero-story {
-  margin: 0 0 var(--space-3);
-  font-size: 16.5px;
-  line-height: 1.55;
-  color: var(--color-ink-muted);
-}
-.shop-hero-actions {
-  margin-bottom: var(--space-3);
-}
-/* The shop's burgundy on the night sky, in a gold rule. */
-.shop .shop-hero-cta {
-  border-color: var(--color-accent-2);
-  color: var(--color-ink-text);
-  padding: 10px 20px;
-  font-size: 16px;
-}
-.shop .shop-hero-cta:hover {
-  color: var(--color-ink-text);
-}
-.shop .shop-hero-cta:focus-visible {
-  outline: 2px solid var(--color-ink-text);
-  outline-offset: 3px;
-}
-/* Under the title: the rating and the way to the buying terms, as one
-   line that wraps where it must. The rating's own box is dissolved so its
-   pieces and the link share that line. */
+/* Under the title: the way to the buying terms. */
 .shop-hero-meta {
   display: flex;
   flex-wrap: wrap;
@@ -928,13 +903,6 @@ html:has(.shop) {
   font-size: 15px;
   color: var(--color-ink-muted);
 }
-.shop-hero-meta .shop-rating {
-  display: contents;
-  color: inherit;
-}
-.shop-hero-meta .shop-rating-stars {
-  color: var(--color-accent-2-400);
-}
 .shop .shop-hero-meta a {
   color: var(--color-accent-2-300);
   white-space: nowrap;
@@ -942,8 +910,212 @@ html:has(.shop) {
 .shop .shop-hero-meta a:hover {
   color: var(--color-accent-2-200);
 }
-.shop-hero-meta .shop-rating + .shop-hero-how {
-  margin-left: var(--space-2);
+
+/* — the Records home page's title page (keyhole-hero.tsx) —
+   One still illustration, the White Rabbit climbing through a keyhole at
+   the centre of a record, beside a two-line headline. The three colours
+   are this hero's own and are used nowhere else: the navy is the
+   illustration's own ground, so the art needs no frame, and the ivory and
+   gold are picked to sit with it. The square art is always shown whole
+   (object-fit: contain, no crop); only its plain surround fades out. Like
+   the title band it replaced here, it hangs in front of the garden wall:
+   it ends on the plate rule and casts a shadow down onto the wall. */
+.shop-keyhole {
+  --keyhole-ink: #030a1a;
+  --keyhole-cream: #fff7e9;
+  --keyhole-gold: #ffd276;
+  --keyhole-sans: system-ui, -apple-system, "Segoe UI", Roboto, Arial,
+    sans-serif;
+  position: relative;
+  z-index: 2;
+  background: var(--keyhole-ink);
+  color: var(--keyhole-cream);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  font-family: var(--keyhole-sans);
+  font-size: 16px;
+  line-height: 1.48;
+}
+.shop-keyhole::after {
+  content: "";
+  display: block;
+}
+.shop-keyhole-stage {
+  display: grid;
+  grid-template-columns: 52% 48%;
+  align-items: center;
+  width: min(90%, 1360px);
+  margin-inline: auto;
+}
+.shop-keyhole-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding-block: clamp(32px, 3.8vw, 64px);
+}
+.shop .shop-keyhole-place {
+  margin: 0;
+  color: var(--keyhole-gold);
+  font-size: clamp(11px, 0.94vw, 14px);
+  font-weight: 600;
+  letter-spacing: 0.21em;
+  text-transform: uppercase;
+}
+/* The shop's name, twice the size of anything else on the site: the
+   first word in ivory, the rest in gold italic on a line of its own. */
+.shop .shop-keyhole h1 {
+  margin: 0.2em 0 0.19em;
+  font-size: clamp(64px, 8.55vw, 130px);
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  color: var(--keyhole-cream);
+}
+.shop .shop-keyhole h1 em {
+  display: block;
+  font-size: 0.84em;
+  line-height: 1;
+  letter-spacing: -0.015em;
+  color: var(--keyhole-gold);
+  /* The same stand-in for Fell's italic as .shop-hero h1 em, so the line
+     keeps its width when the italic arrives. */
+  font-family: "IM Fell English", "IM Fell English Italic Fallback",
+    var(--font-heading);
+}
+.shop .shop-keyhole-note {
+  margin: 0;
+  max-width: min(92%, 28em);
+  font-size: clamp(16px, 1.44vw, 21px);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.shop-keyhole-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px clamp(18px, 2.4vw, 38px);
+  margin-top: clamp(20px, 2.3vw, 34px);
+}
+.shop a.shop-keyhole-browse,
+.shop a.shop-keyhole-rating {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.shop a.shop-keyhole-browse {
+  padding: 0.82em 1.4em;
+  border-radius: 6px;
+  background: var(--keyhole-gold);
+  color: var(--keyhole-ink);
+  font-size: clamp(16px, 1.33vw, 20px);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.shop a.shop-keyhole-rating {
+  color: var(--keyhole-cream);
+  font-size: clamp(15px, 1.15vw, 18px);
+}
+.shop-keyhole-stars {
+  flex: none;
+  color: var(--keyhole-gold);
+  font-size: 1.13em;
+  letter-spacing: 0.055em;
+}
+@media (hover: hover) {
+  .shop a.shop-keyhole-browse:hover {
+    background: #ffe2a8;
+    color: var(--keyhole-ink);
+  }
+  .shop a.shop-keyhole-rating:hover {
+    color: var(--keyhole-cream);
+    text-decoration: underline;
+  }
+}
+.shop .shop-keyhole a:focus-visible {
+  outline: 3px solid var(--keyhole-cream);
+  outline-offset: 5px;
+}
+.shop img.shop-keyhole-art {
+  justify-self: center;
+  width: 100%;
+  max-width: 624px;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  /* Only the plain surround fades. The rim, the steps and the leaves are
+     all inside the solid part. */
+  -webkit-mask-image: radial-gradient(
+    ellipse 49% 50% at 50% 50%,
+    #000 90%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 49% 50% at 50% 50%,
+    #000 90%,
+    transparent 100%
+  );
+}
+/* Under 800px the art sits above the headline, sized so the button stays
+   on the first screen of a phone; everything is centred. The same 800px
+   is in the art's sizes hint (keyhole-hero.tsx). */
+@media (max-width: 799px) {
+  .shop-keyhole-stage {
+    grid-template-columns: 100%;
+    width: 100%;
+    padding: 4px 16px 19px;
+    text-align: center;
+  }
+  .shop img.shop-keyhole-art {
+    grid-row: 1;
+    width: min(74vw, 36svh, 304px);
+  }
+  .shop-keyhole-copy {
+    padding: 0;
+  }
+  .shop .shop-keyhole-place {
+    font-size: clamp(10px, 2.65vw, 12px);
+    letter-spacing: 0.145em;
+  }
+  .shop .shop-keyhole h1 {
+    margin: 0.235em 0 0.22em;
+    font-size: min(15vw, 82px);
+  }
+  .shop .shop-keyhole-note {
+    margin-inline: auto;
+    max-width: 24em;
+    font-size: 16px;
+    line-height: 1.4;
+    text-wrap: balance;
+  }
+  .shop-keyhole-actions {
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 18px;
+  }
+  .shop a.shop-keyhole-browse {
+    width: min(100%, 336px);
+    font-size: 17.5px;
+  }
+}
+/* The narrowest phones: the stars and the rating stay on one line. */
+@media (max-width: 359px) {
+  .shop a.shop-keyhole-rating {
+    gap: 6px;
+    font-size: 14px;
+  }
+}
+/* Short phones: a smaller disc and headline keep the button in view. */
+@media (max-width: 799px) and (max-height: 680px) {
+  .shop img.shop-keyhole-art {
+    width: min(60vw, 30svh);
+  }
+  .shop-keyhole-stage {
+    padding-bottom: 8px;
+  }
+  .shop .shop-keyhole h1 {
+    font-size: min(14vw, 56px);
+  }
 }
 
 /* — "How buying works": the introduction and terms, under the listings — */
@@ -3311,24 +3483,6 @@ html:has(.shop) {
   .shop-hero-copy > .shop-hero-logo {
     display: none;
   }
-  /* Phones keep the band short: the story's first sentence, then the
-     button to the records (the rest of the story is in "About the
-     seller"). */
-  .shop-hero-story {
-    margin-bottom: var(--space-2);
-    font-size: 15.5px;
-    line-height: 1.45;
-  }
-  .shop-hero-story-more {
-    display: none;
-  }
-  .shop-hero-actions {
-    margin-bottom: var(--space-2);
-  }
-  .shop .shop-hero-cta {
-    min-height: 44px;
-    padding: 8px 18px;
-  }
   .shop-hero-copy > .shop-hero-logo + * {
     margin-bottom: 2px;
   }
@@ -3357,12 +3511,6 @@ html:has(.shop) {
   }
   .shop-hero-meta {
     font-size: 14px;
-  }
-  .shop-hero-meta .shop-rating {
-    font-size: 14px;
-  }
-  .shop-hero-meta .shop-rating-stars {
-    font-size: 15px;
   }
   .shop-nav-links {
     gap: var(--space-4);

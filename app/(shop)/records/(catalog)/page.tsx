@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { GardenWall, ShopHero } from "../shop-hero";
+import { GardenWall } from "../shop-hero";
+import { KeyholeHero } from "../keyhole-hero";
 import { BuyingStrip, BuyingTerms } from "../buying-terms";
 import { SELLER_INFO } from "@/lib/records";
 import { isReduced, trackRecordLine } from "@/lib/record-info";
@@ -32,24 +33,30 @@ function hasMoreReviews(s: ReviewSummary) {
   return s.count > s.quotes.length;
 }
 
-// "★★★★★ 4.9 out of 5 from 23 reviews · Read them ↓", in the hero band on
-// every screen size so the rating is seen before the listings. When some
-// aren't quoted below, "Read them" goes to the full /reviews page.
-function RatingLine({ summary }: { summary: ReviewSummary }) {
-  return (
-    <p className="shop-rating">
+// "★★★★★ 4.9 out of 5 from 23 reviews", beside the hero's button on every
+// screen size so the rating is seen before the listings. The whole line is
+// one link: to the full /reviews page when some reviews aren't quoted
+// below, otherwise down to the quotes. The stars are decoration; the words
+// are the link's name.
+function HeroRating({ summary }: { summary: ReviewSummary }) {
+  const line = (
+    <>
       {summary.average != null ? (
-        <span className="shop-rating-stars" aria-hidden="true">
+        <span className="shop-keyhole-stars" aria-hidden="true">
           {stars(summary.average)}
         </span>
       ) : null}
       <span>{ratingLine(summary)}</span>
-      {hasMoreReviews(summary) ? (
-        <Link href="/reviews">Read them →</Link>
-      ) : (
-        <a href="#reviews">Read them ↓</a>
-      )}
-    </p>
+    </>
+  );
+  return hasMoreReviews(summary) ? (
+    <Link className="shop-keyhole-rating" href="/reviews">
+      {line}
+    </Link>
+  ) : (
+    <a className="shop-keyhole-rating" href="#reviews">
+      {line}
+    </a>
   );
 }
 
@@ -108,37 +115,13 @@ export default async function RecordsPage() {
 
   return (
     <>
-      <ShopHero>
-        <p className="shop-hero-kicker">
-          Phoenix, Arizona · a one-person record shop
-        </p>
-        <h1>
-          <em>Curiouser and curiouser</em> finds for your turntable.
-        </h1>
-        {/* The seller's own words, from "About the seller" in the footer.
-            Phones keep the first sentence only (shop.css). */}
-        <p className="shop-hero-story">
-          I&rsquo;m a late-onset audiophile thinning out a collection that got
-          away from me.{" "}
-          <span className="shop-hero-story-more">
-            Every record is play-graded under good light, and if I&rsquo;m
-            unsure between two grades, I use the lower one.
-          </span>
-        </p>
-        <div className="shop-hero-actions">
-          <a className="btn btn-primary shop-hero-cta" href="#records">
-            Browse the records ↓
-          </a>
-        </div>
-        {/* No "How buying works" link here, unlike Posters and Equipment:
-            the buying strip right under the hero ends in "Full terms ↓",
-            the same jump, and the line it freed brings the covers up. */}
-        {reviews ? (
-          <div className="shop-hero-meta">
-            <RatingLine summary={reviews} />
-          </div>
-        ) : null}
-      </ShopHero>
+      {/* No "How buying works" link here, unlike Posters and Equipment:
+          the buying strip right under the hero ends in "Full terms ↓", the
+          same jump. The seller's fuller story is "About the seller" in the
+          footer. */}
+      <KeyholeHero
+        rating={reviews ? <HeroRating summary={reviews} /> : null}
+      />
 
       <GardenWall>
         <BuyingStrip kind="record" />

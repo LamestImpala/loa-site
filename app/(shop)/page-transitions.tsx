@@ -22,8 +22,9 @@ import { ViewTransition, useSyncExternalStore } from "react";
 
 // One layer of a page. React fades a layer in or out only at the very top
 // of the page (a <ViewTransition> inside an element that comes or goes
-// with the page doesn't count), so ShopHero, CelestialBand and GardenWall
-// each wrap their own outer element, which every shop page renders first.
+// with the page doesn't count), so KeyholeHero, ShopHero, CelestialBand
+// and GardenWall each wrap their own outer element, which every shop page
+// renders first.
 // A freshly loaded page skips the fade in: React also runs one when a
 // Suspense boundary reveals streamed content (the catalog's loading
 // state), and that would hold up the first paint. useSyncExternalStore

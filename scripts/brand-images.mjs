@@ -22,6 +22,11 @@ const jobs = [
   // a light sharpen, which holds the engraved lines better than the browser's
   // own stretch. Saved near-lossless: next/image compresses it again.
   { in: "celestial-observatory.png", out: "celestial-2304.webp", w: 2304, q: 92, enlarge: true },
+  // The home page hero: the White Rabbit climbing into a keyhole at the
+  // centre of a record. The approved master is already the size it is
+  // shown at, so this only re-encodes it, never crops, recolours or
+  // enlarges. Saved near-lossless: next/image compresses it again.
+  { in: "curiouser-keyhole.png", out: "keyhole-1254.webp", w: 1254, q: 95 },
   ...[1000, 1536].map((w) => ({ in: "midnight-garden.png", out: `garden-${w}.webp`, w, q: 74 })),
   // The garden wall as the shop uses it, re-toned into the hero's palette
   // (garden-tone.mjs): indigo ground, burgundy flowers, gold left alone.
