@@ -289,4 +289,38 @@ test("review due: whichever comes first of delivery + 3 days and drop-off + 10",
   );
   assert.equal(reviewDueAt({ lastSent: sent, unsent: true }), null);
   assert.equal(reviewDueAt({ lastSent: null }), null);
+  assert.equal(
+    reviewDueAt({ lastSent: sent, notArriving: true }),
+    null,
+    "a box that isn't reaching the buyer: never due"
+  );
+});
+
+test("orders to invite: nobody is asked while a box is coming back or has a delivery problem", () => {
+  const orders = [
+    { id: 1, status: "paid" as const, buyer_email: "a@example.com" }, // returned to the shop
+    { id: 2, status: "paid" as const, buyer_email: "b@example.com" }, // carrier reports a problem
+    { id: 3, status: "paid" as const, buyer_email: "c@example.com" }, // had a problem, then delivered
+    { id: 4, status: "paid" as const, buyer_email: "d@example.com" }, // in transit, never scanned delivered
+    { id: 5, status: "paid" as const, buyer_email: "e@example.com" }, // combined: one box of two came back
+    { id: 6, status: "paid" as const, buyer_email: "e@example.com", combined_into: 5 },
+  ];
+  const shipments = [
+    { order_id: 1, sent_at: daysAgo(12), tracking_status: "RETURNED" },
+    { order_id: 2, sent_at: daysAgo(12), tracking_status: "FAILURE" },
+    { order_id: 3, sent_at: daysAgo(12), delivered_at: daysAgo(4), tracking_status: "FAILURE" },
+    { order_id: 4, sent_at: daysAgo(12), tracking_status: "TRANSIT" },
+    { order_id: 5, sent_at: daysAgo(12), delivered_at: daysAgo(8), tracking_status: "DELIVERED" },
+    { order_id: 6, sent_at: daysAgo(12), tracking_status: "RETURNED" },
+  ];
+  assert.deepEqual(ordersToInvite(orders, shipments, [], now), [
+    { orderId: 3, email: "c@example.com", inPerson: false },
+    { orderId: 4, email: "d@example.com", inPerson: false },
+  ]);
+  // The same returned sale is asked once its box is packed and sent again
+  // (the old box is deleted, the new one has its own drop-off day).
+  const again = [{ order_id: 1, sent_at: daysAgo(11), delivered_at: daysAgo(3), tracking_status: "DELIVERED" }];
+  assert.deepEqual(ordersToInvite(orders.slice(0, 1), again, [], now), [
+    { orderId: 1, email: "a@example.com", inPerson: false },
+  ]);
 });

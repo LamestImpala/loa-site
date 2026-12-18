@@ -13,6 +13,7 @@ import {
   saleReviewContext,
   saleShipping,
   splitPlan,
+  boxNotArriving,
 } from "./combined.ts";
 import { DAY, iso, order, shipment } from "./fixtures.ts";
 
@@ -139,8 +140,20 @@ test("sale shipping: the last box out, and a box (or paid order) still home", ()
   ]);
   // Sale 1's mailed box has no delivery yet, so it hasn't all arrived;
   // sale 3 was handed over, which is its arrival.
-  assert.deepEqual(shipping.get(1), { lastSent: late, unsent: false, mailed: true, lastArrived: null });
-  assert.deepEqual(shipping.get(3), { lastSent: early, unsent: false, mailed: false, lastArrived: early });
+  assert.deepEqual(shipping.get(1), {
+    lastSent: late,
+    unsent: false,
+    mailed: true,
+    lastArrived: null,
+    notArriving: false,
+  });
+  assert.deepEqual(shipping.get(3), {
+    lastSent: early,
+    unsent: false,
+    mailed: false,
+    lastArrived: early,
+    notArriving: false,
+  });
   // A paid order with no box yet keeps the sale waiting.
   const waiting = saleShipping(orders, [shipment({ order_id: 1, sent_at: early, mode: "hand" })]).get(1)!;
   assert.deepEqual([waiting.unsent, waiting.lastArrived], [true, null]);
@@ -195,6 +208,7 @@ test("review context: null for an order on its own, the sale's state when combin
     unsent: true,
     lastArrived: null,
     mailed: true,
+    notArriving: false,
     email: true,
   });
 });
@@ -204,4 +218,34 @@ test("combine is offered only once the column exists", () => {
   assert.ok(!combineSupported(order({ id: 1 })));
   assert.ok(!combineSupported(null));
   assert.equal(orderNumbers([27, 29]), "#27 + #29");
+});
+
+test("sale shipping: a box coming back, or with a delivery problem, isn't arriving", () => {
+  const sent = iso(T - 6 * DAY);
+  const box = (over: Parameters<typeof shipment>[0]) => shipment({ order_id: 1, sent_at: sent, ...over });
+  assert.ok(boxNotArriving(box({ tracking_status: "RETURNED" })));
+  assert.ok(boxNotArriving(box({ tracking_status: "FAILURE" })));
+  assert.ok(!boxNotArriving(box({ tracking_status: "TRANSIT" })));
+  assert.ok(!boxNotArriving(box({})), "never tracked");
+  assert.ok(
+    !boxNotArriving(box({ tracking_status: "FAILURE", delivered_at: iso(T - DAY) })),
+    "delivered after all"
+  );
+  assert.ok(!boxNotArriving(box({ tracking_status: "RETURNED", sent_at: null })), "still at home");
+  assert.ok(!boxNotArriving(box({ tracking_status: "RETURNED", mode: "hand" })), "handed over");
+
+  // One returned box holds the whole combined sale, whichever order it is on.
+  const orders = [paid(1), paid(2, { combined_into: 1 }), paid(3)];
+  const shipping = saleShipping(orders, [
+    shipment({ order_id: 1, sent_at: sent, delivered_at: iso(T - 3 * DAY) }),
+    shipment({ order_id: 2, sent_at: sent, tracking_status: "RETURNED" }),
+    shipment({ order_id: 3, sent_at: sent, tracking_status: "TRANSIT" }),
+  ]);
+  assert.equal(shipping.get(1)!.notArriving, true);
+  assert.equal(shipping.get(3)!.notArriving, false);
+  const ctx = saleReviewContext(orders[0], orders, [
+    shipment({ order_id: 1, sent_at: sent }),
+    shipment({ order_id: 2, sent_at: sent, tracking_status: "RETURNED" }),
+  ]);
+  assert.equal(ctx!.notArriving, true);
 });

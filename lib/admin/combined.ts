@@ -58,12 +58,26 @@ export type SaleShipping = {
   // When the last box reached the buyer — tracking said delivered, or it
   // was handed over — once every box has. Null while one is on its way.
   lastArrived: string | null;
+  // A mailed box is on its way back to the shop, or the carrier reports a
+  // delivery problem: the buyer doesn't have it, so no review is asked for.
+  notArriving: boolean;
 };
 
 type ShippedBox = Pick<Shipment, "order_id" | "sent_at"> & {
   mode?: string | null;
   delivered_at?: string | null;
+  tracking_status?: string | null;
 };
+
+// A mailed box the carrier says isn't reaching the buyer: RETURNED (coming
+// back to the shop) or FAILURE (lost, damaged, undeliverable). It stops
+// counting the moment tracking says delivered, and a box that is deleted
+// and packed again starts clean.
+export const boxNotArriving = (s: ShippedBox): boolean =>
+  !handDelivered(s) &&
+  !!s.sent_at &&
+  !s.delivered_at &&
+  (s.tracking_status === "RETURNED" || s.tracking_status === "FAILURE");
 
 // When a box reached the buyer: a handed-over box at its hand-over, a
 // mailed one when tracking scanned it delivered. Null = not yet known.
@@ -74,10 +88,17 @@ const later = (a: string | null, b: string) => (!a || Date.parse(b) > Date.parse
 
 // Where one set of boxes stands (an order's, or a whole sale's).
 export function boxesShipping(boxes: ShippedBox[]): SaleShipping {
-  const out: SaleShipping = { lastSent: null, unsent: boxes.length === 0, mailed: false, lastArrived: null };
+  const out: SaleShipping = {
+    lastSent: null,
+    unsent: boxes.length === 0,
+    mailed: false,
+    lastArrived: null,
+    notArriving: false,
+  };
   let waiting = boxes.length === 0;
   for (const s of boxes) {
     if (!handDelivered(s)) out.mailed = true;
+    if (boxNotArriving(s)) out.notArriving = true;
     if (!s.sent_at) out.unsent = true;
     else out.lastSent = later(out.lastSent, s.sent_at);
     const arrived = s.sent_at ? arrivedAt(s) : null;
@@ -147,6 +168,7 @@ export type SaleReviewContext = {
   unsent: boolean; // one of the sale's boxes is still at home
   lastArrived: string | null; // when the last box reached the buyer, once all have
   mailed: boolean; // a box was mailed, not handed over
+  notArriving: boolean; // a box is coming back or has a delivery problem
   email: boolean; // one of its paid orders has an email on file
 };
 
@@ -165,6 +187,7 @@ export function saleReviewContext(
     unsent: sale?.unsent ?? false,
     lastArrived: sale?.lastArrived ?? null,
     mailed: sale?.mailed ?? false,
+    notArriving: sale?.notArriving ?? false,
     email: members.some((o) => o.status === "paid" && !!o.buyer_email),
   };
 }

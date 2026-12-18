@@ -18,6 +18,7 @@ export type AskableOrder = {
   inPerson: boolean; // every box was handed over in person, none mailed
   invite: ReviewInvite | null; // existing link, if one was made
   autoEmailOn: string | null; // when the daily job will email it (email buyers, no invite yet)
+  onHold: boolean; // a box is coming back or has a delivery problem: the job won't ask
 };
 
 // Paid sales whose boxes have all gone out in the last ASK_WINDOW_DAYS
@@ -29,6 +30,7 @@ export function askableOrders(
   shipments: (Pick<Shipment, "order_id" | "sent_at"> & {
     mode?: string | null;
     delivered_at?: string | null;
+    tracking_status?: string | null;
   })[],
   invites: ReviewInvite[],
   reviews: Pick<ShopReview, "order_id">[],
@@ -60,6 +62,7 @@ export function askableOrders(
       inPerson: !sale.mailed,
       invite,
       autoEmailOn,
+      onHold: sale.notArriving,
     });
   }
   return out.sort((a, b) => b.lastSent.localeCompare(a.lastSent));

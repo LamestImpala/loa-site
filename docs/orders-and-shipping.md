@@ -2,7 +2,7 @@
 
 How a sale is stored and moved from request to delivery: the order model, PayPal, shipping prices, the ship day runbook, labels, delivery tracking and review requests.
 
-Last checked against the code: 2026-12-12 (branch claude/bundle-deal)
+Last checked against the code: 2026-12-18 (branch claude/returned-box-review-hold)
 
 Screens are described in `docs/admin.md`. The request form and mail are in `docs/email.md`. Local development writes to the production database: check the write paths below with unit tests, not by clicking.
 
@@ -180,6 +180,7 @@ A box is a `shipments` row ("parcel" in older code).
 - `/api/delivery-check` is a Vercel cron, daily at 02:00 UTC, which is 7:00 pm in the shop's time zone all year (`SHOP_TZ` is `America/Phoenix` in `lib/delivery.ts`, which has no daylight saving), after the day's deliveries. It asks Shippo where each box dropped off in the last 30 days is, and writes the carrier's answer on the shipments row (`delivered_at`, `tracking_status`, `tracking_detail`). Boxes handed over are skipped.
 - The order card shows a **Delivered** step and a chip on each box.
 - The daily review job (`/api/review-requests`, 17:00 UTC) emails email buyers a private review link. **Timing rule** (`reviewDueAt` in `lib/review.ts`): 3 days after the last box was delivered or handed over; when tracking never says delivered, 10 days after drop-off; whichever comes first.
+- **A box that is not arriving holds the ask.** While tracking says a mailed box is `RETURNED` (coming back to the shop) or `FAILURE` (lost, damaged, undeliverable) and it has no `delivered_at`, the sale is not asked: `boxNotArriving` in `lib/admin/combined.ts` sets `notArriving` on the sale and `reviewDueAt` answers null. One such box holds a whole combined sale. The order card's review step reads "on hold: a box hasn't reached the buyer" (for Reddit buyers too, instead of "copy a review DM"), and the Reviews row says the same; Copy link and Copy review DM still work there, because that is the seller's call. The hold ends by itself when tracking says delivered. For a box that came back, delete it on the order card and pack the record again: the new box has its own drop-off day, and the ask counts from it.
 - **Windows:** nothing is sent until every box of the sale has left. Sales whose last box left more than 30 days ago are skipped. A sale that already has an invite is never asked again. The Reviews page lists buyers to ask for 60 days.
 - For a sale with no buyer email (Reddit), the admin account gets an email when the last box lands, because the review DM is theirs to send (`lib/delivery-db.ts`). Copy review DM is on the Reviews page and the order card.
 - The invite row is written before the email, and removed if the send fails, so a buyer is never asked twice.
@@ -195,7 +196,7 @@ Setup, once:
 
 Until the key is set the job does nothing. Shippo bills about 2 cents per tracked number for labels not bought through it.
 
-Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: `lib/delivery.ts`, `lib/review.ts` (`reviewDueAt`).
+Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: `lib/delivery.ts`, `lib/review.ts` (`reviewDueAt`), `lib/admin/combined.ts` (`boxNotArriving`).
 
 ## Hand-delivered sales
 
@@ -230,6 +231,7 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **Dropped off is its own state.** Tracking is saved the moment a label is printed, so tracking cannot mean "gone".
 - **Delivery status comes from Shippo, once a day.** Shipping Center labels do not register as PayPal trackers.
 - **The review ask is timed from delivery,** so records have had time to be played, with a drop-off fallback.
+- **No review ask while a box is coming back or has a delivery problem.** The drop-off fallback exists because tracking often never says delivered, but it also fired for a box the carrier had returned, with an email saying the records should have landed. The carrier's word that a box is not arriving outranks the fallback.
 - **A shop request holds at once, first come first served.** Later buyers can still ask and are told the item is pending.
 - **The bundle deal is a saved amount off the request, not a price change.** The buyer sees the deal total before sending, so the saved request has to match it: the trigger works it out from the same setting, and the order starts with it as its credit so a one-click invoice charges what the buyer was shown.
 
