@@ -2,7 +2,7 @@
 
 How a sale is stored and moved from request to delivery: the order model, PayPal, shipping prices, the ship day runbook, labels, delivery tracking and review requests.
 
-Last checked against the code: 2026-12-18 (branch claude/returned-box-review-hold)
+Last checked against the code: 2026-12-18 (branch claude/paypal-address)
 
 Screens are described in `docs/admin.md`. The request form and mail are in `docs/email.md`. Local development writes to the production database: check the write paths below with unit tests, not by clicking.
 
@@ -83,6 +83,7 @@ Credentials exist only on the server. Env var names: `PAYPAL_CLIENT_ID`, `PAYPAL
 - **GET `?id=`** ("Check PayPal") reads the invoice from PayPal, mirrors it (`mirrorInvoice` in `lib/admin/invoices-db.ts`), settles a paid one (`settlePaidInvoice`) and sends the thank-you email.
 - **DELETE `?id=`** cancels the invoice on PayPal, cancels its order and releases the records. It refuses a paid or refunded invoice.
 - An invoice cannot be edited. "Change the deal" on a Sell card cancels it and opens the deal in Adjust for a fresh one.
+- **Where it ships.** The shop asks for no postal address. An order ships to the address on the buyer's PayPal payment and to no other, and the buyer is told so before paying. One sentence, `SHIP_TO_RULE` in `lib/items.ts`, is printed in the buy sheet's "What happens next" (`shop-ui.tsx`), the buyer's confirmation email (`buyerConfirmationEmail`), the message that goes with the invoice (`saleReplyText` in `lib/admin/sales.ts`) and the payment terms (`SELLER_INFO.payment`: the buying terms, every item page and the Reddit posts). The invoice's own terms open with the same rule about "this payment" (`SHIP_TO_RULE_ON_INVOICE`, `invoiceTerms()` in `lib/paypal.ts`). Change the wording there, not at each use.
 - The admin runs the check by itself when it loads, at most every 15 minutes (`app/admin/_shell/paypal-check.tsx`).
 - An invoice unpaid and quiet for 24 hours moves its card to Your move with a reminder button (`STALE_INVOICE_HOURS`).
 
@@ -232,6 +233,7 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **Delivery status comes from Shippo, once a day.** Shipping Center labels do not register as PayPal trackers.
 - **The review ask is timed from delivery,** so records have had time to be played, with a drop-off fallback.
 - **No review ask while a box is coming back or has a delivery problem.** The drop-off fallback exists because tracking often never says delivered, but it also fired for a box the carrier had returned, with an email saying the records should have landed. The carrier's word that a box is not arriving outranks the fallback.
+- **The ship-to rule is stated wherever payment is described.** The address is chosen on PayPal's page, not on the shop, so the rule is repeated at each step up to it and leads the invoice terms, the last thing read before paying.
 - **A shop request holds at once, first come first served.** Later buyers can still ask and are told the item is pending.
 - **The bundle deal is a saved amount off the request, not a price change.** The buyer sees the deal total before sending, so the saved request has to match it: the trigger works it out from the same setting, and the order starts with it as its credit so a one-click invoice charges what the buyer was shown.
 

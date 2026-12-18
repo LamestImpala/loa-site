@@ -1,6 +1,6 @@
 import type { DbRecord, Order, OrderRequest, Shipment } from "../supabase.ts";
 import { bundleBreakdown, type BundleItem } from "../records.ts";
-import { kindOf } from "../items.ts";
+import { SHIP_TO_RULE, kindOf } from "../items.ts";
 
 // The sale side of the admin: what a mark-sold writes and what it
 // finishes. Pure — no React, no Supabase. Order grouping is in orders.ts.
@@ -209,7 +209,7 @@ function greet(buyer: string, byEmail: boolean) {
 }
 
 const SIGN_OFF = "Curiouser Records";
-const PAYPAL = "Payment is a PayPal Goods & Services invoice, and I cover the fee.";
+const PAYPAL = `Payment is a PayPal Goods & Services invoice, and I cover the fee. ${SHIP_TO_RULE}`;
 const ON_HOLD = "Everything is on hold for you until it's paid.";
 
 // The message that goes with a sale's figures: the quote, then how to

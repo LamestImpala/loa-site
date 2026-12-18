@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   invoiceIdFromEvent,
+  invoiceTerms,
   refundFromInvoice,
   shipToFromInvoice,
   shipToFromTransaction,
@@ -203,4 +204,15 @@ test("webhook verification sends the event bytes untouched and needs every heade
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("invoice terms open with where it ships, whatever is on the invoice", () => {
+  const rule =
+    "I ship only to the address on this payment, so please check it before you pay. I can't send to a different address afterwards.";
+  for (const items of [[], [{ kind: "record" }], [{ kind: "poster" }], [{ kind: "gear" }, { kind: "record" }]] as const) {
+    const terms = invoiceTerms([...items]);
+    assert.ok(terms.startsWith(`${rule} `), terms);
+    assert.doesNotMatch(terms, /—/);
+  }
+  assert.match(invoiceTerms([{ kind: "record" }]), /Goldmine standard/);
 });

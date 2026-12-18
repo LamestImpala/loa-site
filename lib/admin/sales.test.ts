@@ -191,6 +191,19 @@ test("sale reply: what the buyer reads has no long dashes and spells out Goods &
   assert.match(text, /1\. A · B · \$30\n2\. C · D · \$20/);
   assert.match(text, /PayPal Goods & Services invoice/);
   assert.doesNotMatch(text, /—|G&S/);
+  // Every way of paying carries where the order ships.
+  const rule = "I ship only to the address on your PayPal payment, so check it before you pay.";
+  const base = { lines: [], subtotal: 50, credit: 0, shipping: 6, total: 56 };
+  const payUrl = "https://www.paypal.com/invoice/p/#INV2-ABCD";
+  for (const reply of [
+    text,
+    saleReplyText({ ...base, buyer: "amy", payUrl }),
+    saleReplyText({ ...base, buyer: "Jane", email: "jane@example.com" }),
+    saleReplyText({ ...base, buyer: "Jane", email: "jane@example.com", payUrl }),
+    saleReplyText({ ...base, buyer: "Jane", email: "jane@example.com", invoiced: true }),
+  ]) {
+    assert.ok(reply.includes(rule), reply);
+  }
   // Someone known only by their address isn't greeted with it.
   const byAddress = saleReplyText({
     lines: [],
