@@ -7,6 +7,7 @@ import {
   itemName,
   itemSpecShort,
   shippingSentence,
+  SHIP_TO_RULE,
 } from "./items.ts";
 import { HOLD_HOURS } from "./admin/orders.ts";
 import { shippingPauseSentence, type ShippingPause } from "./shipping-pause.ts";
@@ -290,7 +291,7 @@ export function buyerConfirmationEmail(a: RequestEmailArgs) {
         } I've saved your request, and I'll email you from this address if that sale falls through.`;
   const next = allPending
     ? "There's nothing to pay or do for now."
-    : `I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods & Services invoice (I cover the fee), sent to this email once we've settled the list. ${ships}`;
+    : `I'll reply from this address, usually within a day, to confirm what's available. Payment is a PayPal Goods & Services invoice (I cover the fee), sent to this email once we've settled the list. ${SHIP_TO_RULE} ${ships}`;
   const text = [
     hi,
     "",

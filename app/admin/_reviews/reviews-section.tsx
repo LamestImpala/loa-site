@@ -388,7 +388,9 @@ export function ReviewsSection() {
                   </span>
                 ) : (
                   <span className="text-xs text-neutral-400">
-                    {a.autoEmailOn
+                    {a.onHold
+                      ? "on hold · a box hasn't reached the buyer"
+                      : a.autoEmailOn
                       ? `emails ${new Date(a.autoEmailOn).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
                       : "not asked yet · no email on file"}
                   </span>

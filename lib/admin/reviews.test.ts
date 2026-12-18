@@ -177,3 +177,22 @@ test("a combined sale's orders each list the whole sale's records", () => {
   assert.deepEqual(bought.get(29)!.map((r) => r.id), [2, 1]);
   assert.deepEqual(bought.get(30)!.map((r) => r.id), [3]);
 });
+
+test("askable orders: a sale with a box coming back is on hold and gets no automatic email", () => {
+  const orders = [
+    order({ id: 1, status: "paid", buyer_email: "a@example.com" }),
+    order({ id: 2, status: "paid", buyer_email: "b@example.com" }),
+  ];
+  const shipments = [
+    shipment({ order_id: 1, sent_at: iso(now - 3 * DAY), tracking_status: "RETURNED" }),
+    shipment({ order_id: 2, sent_at: iso(now - 4 * DAY), tracking_status: "TRANSIT" }),
+  ];
+  const got = askableOrders(orders, shipments, [], [], now);
+  assert.deepEqual(
+    got.map((a) => [a.order.id, a.onHold, a.autoEmailOn]),
+    [
+      [1, true, null],
+      [2, false, iso(now + 6 * DAY)],
+    ]
+  );
+});

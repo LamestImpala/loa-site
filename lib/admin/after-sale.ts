@@ -111,8 +111,19 @@ function reviewItem(
   }
   const email = sale ? sale.email : !!g.buyerEmail;
   const shipping = sale
-    ? { lastSent: sale.lastSent, lastArrived: sale.lastArrived, mailed: sale.mailed }
+    ? {
+        lastSent: sale.lastSent,
+        lastArrived: sale.lastArrived,
+        mailed: sale.mailed,
+        notArriving: sale.notArriving,
+      }
     : boxesShipping(g.shipments.filter((s) => !!s.sent_at));
+  // A box on its way back, or with a delivery problem: nobody is asked
+  // (the job skips the sale too) until tracking says delivered or the
+  // box is packed again.
+  if (shipping.notArriving) {
+    return { ...base, state: "scheduled", detail: "on hold: a box hasn't reached the buyer" };
+  }
   const sentAt = shipping.lastSent ? Date.parse(shipping.lastSent) : 0;
   // "delivered Nov 27" once tracking has said so; a hand-over says nothing.
   const landed =

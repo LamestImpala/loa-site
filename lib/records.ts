@@ -17,6 +17,7 @@ import {
   shippingDetail,
   shippingFor,
   shippingNote,
+  SHIP_TO_RULE,
 } from "./items.ts";
 import { bundleDealFor } from "./bundle-deal.ts";
 
@@ -145,7 +146,7 @@ export const SELLER_INFO: SellerInfo = {
   contactEmail: CONTACT_EMAIL, // the shop's mailbox; replies land in /admin
   location: "Phoenix, AZ",
   contact: "Request to buy by email or Reddit DM. First come, first served.",
-  payment: "PayPal Goods & Services (invoice sent after claim). I cover the fee.",
+  payment: `PayPal Goods & Services (invoice sent after claim). I cover the fee. ${SHIP_TO_RULE}`,
   shipping: "$6 USPS Media Mail for 1 or 2 records (USA); free shipping on 3 or more. Records ship outside the jacket in a proper LP mailer.",
   posterShipping: "$12 flat (USA) for any number of posters, rolled together in a sturdy tube.",
   gearShipping: "Shipping is quoted per order. I'll reply with the rate before sending the invoice. Local pickup in Phoenix, AZ is always free.",

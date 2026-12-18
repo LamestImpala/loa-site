@@ -24,7 +24,10 @@ export const ADMIN_REVIEWS_URL = `${ADMIN_URL}/reviews`;
 // scanned it delivered, or it was handed over in person). When tracking
 // never says delivered, it goes INVITE_AFTER_DAYS after drop-off, as it
 // always did. Boxes sent more than 30 days ago are left alone, so turning
-// the job on doesn't email every past buyer at once.
+// the job on doesn't email every past buyer at once. A sale with a box
+// the carrier says is coming back, or has a delivery problem, is not
+// asked at all while that stands (boxNotArriving in admin/combined.ts):
+// the email says the records "should have landed".
 export const INVITE_AFTER_DELIVERY_DAYS = 3;
 export const INVITE_AFTER_DAYS = 10;
 export const INVITE_UNTIL_DAYS = 30;
@@ -33,13 +36,14 @@ const DAY_MS = 86_400_000;
 
 // When a sale's review ask is due (ms), from its boxes: whichever comes
 // first of a few days after arrival and the drop-off fallback. Null until
-// every box has gone out.
+// every box has gone out, and while one of them isn't reaching the buyer.
 export function reviewDueAt(sale: {
   lastSent: string | null;
   unsent?: boolean;
   lastArrived?: string | null;
+  notArriving?: boolean;
 }): number | null {
-  if (!sale.lastSent || sale.unsent) return null;
+  if (!sale.lastSent || sale.unsent || sale.notArriving) return null;
   const fallback = Date.parse(sale.lastSent) + INVITE_AFTER_DAYS * DAY_MS;
   const arrived = sale.lastArrived ? Date.parse(sale.lastArrived) : NaN;
   return Number.isFinite(arrived)
@@ -98,7 +102,8 @@ export function parseReviewBody(raw: unknown): ParsedReview {
 // Paid sales due a review email today: an email on file, every parcel
 // dropped off, the last one at most INVITE_UNTIL_DAYS ago, its due day
 // reached (reviewDueAt: a few days after delivery, or INVITE_AFTER_DAYS
-// after drop-off), and no invite yet (emailed or copied). Orders that were
+// after drop-off), no box coming back or stuck with a delivery problem,
+// and no invite yet (emailed or copied). Orders that were
 // combined are one sale: one email, counted from its last box, and none if
 // any of its orders was already asked. orderId is the order whose email is
 // used. Reddit buyers have no email; the admin copies their link into a DM
@@ -109,6 +114,7 @@ export function ordersToInvite(
   shipments: (Pick<Shipment, "order_id" | "sent_at"> & {
     mode?: string | null;
     delivered_at?: string | null;
+    tracking_status?: string | null;
   })[],
   invites: Pick<ReviewInvite, "order_id">[],
   now: Date = new Date()
