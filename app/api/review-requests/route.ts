@@ -9,7 +9,8 @@ import type { Order, ReviewInvite, Shipment } from "@/lib/supabase";
 // Daily on the Vercel cron (vercel.json): email a private review link to
 // each buyer whose box arrived a few days ago — or, when tracking never
 // said delivered, went out 10 days ago — within 30 days of drop-off (see
-// ordersToInvite; /api/delivery-check fills in delivered_at). Only
+// ordersToInvite; /api/delivery-check fills in delivered_at). A sale with
+// a box that is coming back, or has a delivery problem, is skipped. Only
 // buyers with an email on file — Reddit buyers get their link from "Copy
 // review link" in the admin. Combined orders are one sale and get one
 // email, so every paid or refunded order is read (not just the ones with
@@ -66,7 +67,7 @@ async function run(req: NextRequest) {
       await Promise.all([
         supabase
           .from("shipments")
-          .select("order_id, sent_at, mode, delivered_at")
+          .select("order_id, sent_at, mode, delivered_at, tracking_status")
           .in("order_id", ids),
         supabase.from("review_invites").select("order_id").in("order_id", ids),
       ]);
@@ -75,7 +76,7 @@ async function run(req: NextRequest) {
 
     const due = ordersToInvite(
       orders as Pick<Order, "id" | "status" | "buyer_email" | "combined_into">[],
-      (shipments ?? []) as Pick<Shipment, "order_id" | "sent_at" | "mode" | "delivered_at">[],
+      (shipments ?? []) as Pick<Shipment, "order_id" | "sent_at" | "mode" | "delivered_at" | "tracking_status">[],
       (invites ?? []) as Pick<ReviewInvite, "order_id">[]
     );
     if (dry) return Response.json({ dry, due, sent: [], failed: [], tracking });

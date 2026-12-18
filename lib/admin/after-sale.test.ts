@@ -119,7 +119,15 @@ test("a sale from before the orders table has no review to ask for", () => {
 test("a combined order's review step follows its sale", () => {
   const o = order({ id: 29, status: "paid", buyer_username: "amy", completed_at: null, combined_into: 27 });
   const g = shipped(o, [rec({ id: 1, sold: true, order_id: 29 })]);
-  const sale = { orderIds: [29, 27], lastSent: SENT, unsent: false, lastArrived: null, mailed: true, email: false };
+  const sale = {
+    orderIds: [29, 27],
+    lastSent: SENT,
+    unsent: false,
+    lastArrived: null,
+    mailed: true,
+    notArriving: false,
+    email: false,
+  };
   const review = (ctx: Parameters<typeof afterSaleChecklist>[1]) =>
     afterSaleChecklist(g, ctx, NOW).find((i) => i.key === "review")!;
 
@@ -141,6 +149,11 @@ test("a combined order's review step follows its sale", () => {
   const waits = review({ invites: [], reviews: [], sale: { ...sale, unsent: true } });
   assert.equal(waits.state, "scheduled");
   assert.match(waits.detail, /waits for the combined order/);
+
+  // The other order's box came back: the one request is on hold.
+  const held = review({ invites: [], reviews: [], sale: { ...sale, email: true, notArriving: true } });
+  assert.equal(held.state, "scheduled");
+  assert.equal(held.detail, "on hold: a box hasn't reached the buyer");
 });
 
 test("once tracking says delivered, the review email is three days later", () => {
@@ -160,4 +173,26 @@ test("a Reddit buyer's delivered box says it's time for the DM", () => {
   const review = afterSaleChecklist(g, none, NOW).find((i) => i.key === "review")!;
   assert.equal(review.state, "todo");
   assert.equal(review.detail, "delivered Nov 11 — copy a review DM");
+});
+
+test("a box that came back: the review step is on hold, for an email buyer and a Reddit buyer", () => {
+  const email = order({ id: 1, status: "paid", buyer_username: "Amy", buyer_email: "amy@example.com", completed_at: null });
+  const g = shipped(email, [rec({ id: 1, sold: true, order_id: 1 })]);
+  g.shipments[0].tracking_status = "RETURNED";
+  const review = afterSaleChecklist(g, none, NOW).find((i) => i.key === "review")!;
+  assert.equal(review.state, "scheduled");
+  assert.equal(review.detail, "on hold: a box hasn't reached the buyer");
+  assert.deepEqual(openAfterSale([review]), [], "nothing for the seller to send");
+
+  const reddit = order({ id: 2, status: "paid", buyer_username: "amy", completed_at: null });
+  const r = shipped(reddit, [rec({ id: 2, sold: true, order_id: 2 })]);
+  r.shipments[0].tracking_status = "FAILURE";
+  const dm = afterSaleChecklist(r, none, NOW).find((i) => i.key === "review")!;
+  assert.equal(dm.state, "scheduled");
+  assert.equal(dm.detail, "on hold: a box hasn't reached the buyer", "no 'copy a review DM' while it's lost");
+
+  // Delivered after all: back to the usual wording.
+  g.shipments[0].delivered_at = "2026-11-11T18:00:00Z";
+  const landed = afterSaleChecklist(g, none, NOW).find((i) => i.key === "review")!;
+  assert.equal(landed.detail, "delivered Nov 11 · emails itself Nov 14");
 });
