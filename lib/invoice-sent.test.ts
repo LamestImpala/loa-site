@@ -6,7 +6,9 @@ import {
   invoiceOutcome,
   invoiceUnsent,
   invoiceWentOut,
+  payLinkOf,
   sendAgainFailedNotice,
+  sendNow,
   sendPlan,
   statusAfterSend,
   unsentHint,
@@ -117,4 +119,107 @@ test("the card's hint for an unsent invoice, by buyer and count", () => {
   assert.match(reddit, /The records stay held for them/);
   assert.match(reddit, /copies the message with the pay link for you to paste/);
   for (const text of [email, reddit]) assert.doesNotMatch(text, /—/);
+});
+
+test("a draft's pay link is never handed out, even when its row has one", () => {
+  const url = "https://www.paypal.com/invoice/p/#INV2-ABCD";
+  assert.equal(payLinkOf({ status: "DRAFT", recipient_view_url: url }), null);
+  assert.equal(payLinkOf({ status: "SCHEDULED", recipient_view_url: url }), null);
+  assert.equal(payLinkOf({ status: "SENT", recipient_view_url: ` ${url} ` }), url);
+  assert.equal(payLinkOf({ status: null, recipient_view_url: url }), url);
+  assert.equal(payLinkOf({ status: "SENT", recipient_view_url: " " }), null);
+  assert.equal(payLinkOf({ status: "SENT" }), null);
+  assert.equal(payLinkOf(null), null);
+  assert.equal(payLinkOf(undefined), null);
+});
+
+// Send it now, with PayPal and the database stood in for.
+const LINK = "https://www.paypal.com/invoice/p/#INV2-ABCD";
+function world(a: {
+  send: "sent" | "already" | "closed" | Error;
+  firstStatus?: string;
+  read?: string | Error;
+  mirror?: Error;
+}) {
+  const steps: string[] = [];
+  const saved: string[] = [];
+  return {
+    steps,
+    saved,
+    deps: {
+      send: async () => {
+        steps.push("send");
+        if (a.send instanceof Error) throw a.send;
+        return { kind: a.send, status: a.firstStatus ?? "DRAFT" };
+      },
+      read: async () => {
+        steps.push("read");
+        if (a.read instanceof Error) throw a.read;
+        return { status: a.read ?? "SENT" };
+      },
+      mirror: async (_id: string, payment: { status: string }) => {
+        steps.push("mirror");
+        if (a.mirror) throw a.mirror;
+        saved.push(payment.status);
+        return { invoice: { recipient_view_url: LINK, status: payment.status } };
+      },
+    },
+  };
+}
+
+test("send it now: a draft is sent, read back and saved as sent", async () => {
+  const w = world({ send: "sent" });
+  const result = await sendNow("INV2-ABCD", w.deps);
+  assert.deepEqual(w.steps, ["send", "read", "mirror"]);
+  assert.deepEqual(result, {
+    kind: "sent",
+    sentNow: true,
+    status: "SENT",
+    recipientViewUrl: LINK,
+    invoice: { recipient_view_url: LINK, status: "SENT" },
+  });
+  // PayPal's read can lag the send: DRAFT is never saved after it.
+  const lagging = world({ send: "sent", read: "DRAFT" });
+  assert.equal((await sendNow("INV2-ABCD", lagging.deps)).status, "SENT");
+  assert.deepEqual(lagging.saved, ["SENT"]);
+});
+
+test("send it now: an invoice already out is brought up to date, not sent", async () => {
+  const w = world({ send: "already", firstStatus: "SENT", read: "UNPAID" });
+  const result = await sendNow("INV2-ABCD", w.deps);
+  assert.equal(result.kind, "sent");
+  assert.equal(result.kind === "sent" && result.sentNow, false);
+  assert.deepEqual(w.saved, ["UNPAID"]);
+});
+
+test("send it now: a paid or cancelled invoice is left alone and nobody is told it was sent", async () => {
+  const closed = world({ send: "closed", firstStatus: "PAID" });
+  assert.deepEqual(await sendNow("INV2-ABCD", closed.deps), { kind: "closed", status: "PAID" });
+  assert.deepEqual(closed.steps, ["send"], "nothing is read or saved");
+  // Paid between the two reads: still no message for the buyer.
+  const raced = world({ send: "already", firstStatus: "SENT", read: "PAID" });
+  assert.deepEqual(await sendNow("INV2-ABCD", raced.deps), { kind: "closed", status: "PAID" });
+  assert.deepEqual(raced.steps, ["send", "read"]);
+});
+
+test("send it now: once PayPal took the send, a failure afterwards is still sent", async () => {
+  for (const w of [
+    world({ send: "sent", read: new Error("PayPal invoice lookup failed (500)") }),
+    world({ send: "sent", mirror: new Error("row write failed") }),
+  ]) {
+    const result = await sendNow("INV2-ABCD", w.deps);
+    assert.equal(result.kind, "sent");
+    if (result.kind !== "sent") continue;
+    assert.equal(result.sentNow, true);
+    assert.equal(result.status, "SENT");
+    assert.equal(result.recipientViewUrl, null);
+    assert.match(result.warning ?? "", /The invoice is sent, but the shop could not save that/);
+    assert.match(result.warning ?? "", /Check PayPal/);
+  }
+});
+
+test("send it now: PayPal refusing the send is an error, and nothing is saved", async () => {
+  const w = world({ send: new Error("PayPal would not send it (422)") });
+  await assert.rejects(sendNow("INV2-ABCD", w.deps), /would not send it/);
+  assert.deepEqual(w.steps, ["send"]);
 });

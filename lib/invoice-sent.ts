@@ -18,6 +18,16 @@ export function invoiceUnsent(status: string | null | undefined): boolean {
   return UNSENT_STATUSES.has((status ?? "").trim().toUpperCase());
 }
 
+// The pay link to hand a buyer: none while the invoice is unsent, even if
+// its row carries one. PayPal can report a link for a draft, and a message
+// built around it would say the invoice is out.
+export function payLinkOf(
+  invoice: { status?: string | null; recipient_view_url?: string | null } | null | undefined
+): string | null {
+  if (!invoice || invoiceUnsent(invoice.status)) return null;
+  return invoice.recipient_view_url?.trim() || null;
+}
+
 // Did the invoice the route just made go out? The route says so outright
 // (`sent`); an answer without it falls back to the status.
 export function invoiceWentOut(result: {
@@ -49,6 +59,71 @@ export function sendPlan(status: string | null | undefined): SendPlan {
   const s = (status ?? "").trim().toUpperCase();
   if (invoiceUnsent(s)) return "send";
   return OUT_STATUSES.has(s) ? "already" : "closed";
+}
+
+// "Send it now", start to finish, with PayPal and the database handed in
+// so the order of the steps can be tested. `send` is sendExistingInvoice,
+// `read` is getInvoicePayment, `mirror` writes the invoices row.
+//   closed  nothing was sent and nobody should be written to
+//   sent    the invoice is out (just now, or already). Once that is known
+//           it is never taken back: if reading or saving afterwards fails,
+//           the answer is still sent, with a `warning` and no link.
+export type SendNowResult =
+  | { kind: "closed"; status: string }
+  | {
+      kind: "sent";
+      sentNow: boolean;
+      status: string;
+      recipientViewUrl: string | null;
+      invoice: unknown;
+      warning?: string;
+    };
+
+export async function sendNow<P extends { status: string }>(
+  id: string,
+  deps: {
+    send: (id: string) => Promise<{ kind: "sent" | "already" | "closed"; status: string }>;
+    read: (id: string) => Promise<P>;
+    mirror: (
+      id: string,
+      payment: P
+    ) => Promise<{ invoice: { recipient_view_url?: string | null } }>;
+  }
+): Promise<SendNowResult> {
+  const outcome = await deps.send(id);
+  if (outcome.kind === "closed") return { kind: "closed", status: outcome.status };
+  const sentNow = outcome.kind === "sent";
+  try {
+    const payment = await deps.read(id);
+    // Paid or cancelled in the moment between the two reads: no message
+    // for the buyer. Check PayPal settles it.
+    if (!sentNow && sendPlan(payment.status) === "closed") {
+      return { kind: "closed", status: payment.status };
+    }
+    // PayPal has said the invoice is out: a read that still says DRAFT is
+    // behind, and saving it would leave the card saying "not sent".
+    payment.status = statusAfterSend(payment.status);
+    const { invoice } = await deps.mirror(id, payment);
+    return {
+      kind: "sent",
+      sentNow,
+      status: payment.status,
+      recipientViewUrl: invoice.recipient_view_url?.trim() || null,
+      invoice,
+    };
+  } catch (e) {
+    return {
+      kind: "sent",
+      sentNow,
+      status: "SENT",
+      recipientViewUrl: null,
+      invoice: null,
+      warning:
+        "The invoice is sent, but the shop could not save that" +
+        (e instanceof Error && e.message ? ` (${tidy(e.message)})` : "") +
+        ". Press Check PayPal on its card to bring it up to date and fetch the pay link.",
+    };
+  }
 }
 
 // What the admin does once the invoice route has answered:

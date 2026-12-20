@@ -8,6 +8,7 @@ import {
   dealTotal,
   invoiceBlocker,
   invoiceMessage,
+  invoiceRecords,
   offerMessage,
   offeredRecords,
   reminderMessage,
@@ -199,6 +200,19 @@ test("a reminder names what PayPal is asking for and offers a way out", () => {
   assert.doesNotMatch(email, /—/);
 
   assert.match(reminderMessage(deals(invoiced(bo(), 72, 502))[0]), /^Hi u\/bo!/);
+});
+
+test("the message for an existing invoice lists what that invoice covers", () => {
+  const on = rec({ id: 601, paypal_invoice_id: "INV-A" });
+  const listed = rec({ id: 602 }); // the stamp did not land; the row lists it
+  const other = rec({ id: 603 }); // left on the order from before the invoice
+  assert.deepEqual(
+    invoiceRecords([on, listed, other], "INV-A", [602]).map((r) => r.id),
+    [601, 602]
+  );
+  assert.deepEqual(invoiceRecords([on, other], "INV-A", null).map((r) => r.id), [601]);
+  // Nothing describes the invoice: every record on the order counts.
+  assert.deepEqual(invoiceRecords([listed, other], "INV-A", []).map((r) => r.id), [602, 603]);
 });
 
 test("the next buyer in line is offered only what they asked for", () => {

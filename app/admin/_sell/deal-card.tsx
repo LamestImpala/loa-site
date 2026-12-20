@@ -11,6 +11,7 @@ import {
   dealTotal,
   invoiceBlocker,
   invoiceMessage,
+  invoiceRecords,
   offerMessage,
   offeredRecords,
   reminderMessage,
@@ -20,7 +21,7 @@ import { HOLD_HOURS, holdExpiry } from "@/lib/admin/orders";
 import { bodyText, replySubject, requestReplySubject, threadFor } from "@/lib/admin/messages";
 import { offerText, requestProgress, salePrice } from "@/lib/admin/sales";
 import { buyerLabel } from "@/lib/admin/buyers";
-import { unsentHint } from "@/lib/invoice-sent";
+import { payLinkOf, unsentHint } from "@/lib/invoice-sent";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 import { BuyerField } from "../_shell/buyer-field";
@@ -240,7 +241,7 @@ export function DealCard({
   // PayPal made the invoice but never sent it. Its link is not offered
   // while it is a draft: the buyer has nothing to open yet.
   const unsent = deal.unsent;
-  const payUrl = unsent ? null : (inv?.recipient_view_url ?? null);
+  const payUrl = unsent ? null : payLinkOf(inv);
   const inbound = deal.thread.filter((m) => m.direction === "in");
   const who = byEmail
     ? deal.buyer || deal.email || "this buyer"
@@ -302,7 +303,9 @@ export function DealCard({
       if (blocker) return onAdjust(deal);
       const sent = await sendInvoice({
         draftId,
-        recs: terms.recs,
+        // A draft's message lists what that invoice covers, not a record
+        // left on the order from before it.
+        recs: draftId ? invoiceRecords(terms.recs, draftId, inv?.record_ids) : terms.recs,
         buyer: terms.buyer,
         channel: terms.channel,
         payEmail: terms.payEmail,
@@ -315,6 +318,9 @@ export function DealCard({
         to: deal.email,
       });
       if (sent?.dm) setHanded({ text: sent.dm, handle: terms.buyer });
+      // The buyer has only now been told, however old the draft is: start
+      // the day's wait before a reminder from here.
+      if (draftId && sent) markSaid(deal.key);
     });
   const sendDraft = () => {
     const id = o?.order.paypal_invoice_id;
@@ -538,6 +544,8 @@ export function DealCard({
         ...((body.cancelledOrderIds ?? []) as number[]),
       ]);
       const now = new Date().toISOString();
+      // A message copied for the old invoice carries a link that is dead now.
+      setHanded(null);
       setInvoices((prev) =>
         prev.map((i) =>
           i.paypal_invoice_id === id
@@ -1019,7 +1027,7 @@ export function DealCard({
         </div>
       ) : null}
 
-      {handed ? (
+      {handed && !unsent ? (
         <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-200">
             <span>

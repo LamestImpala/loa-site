@@ -5,6 +5,7 @@ import { bundleKindSummary, itemName, itemSpecShort } from "@/lib/items";
 import type { DbRecord } from "@/lib/supabase";
 import { recordFlags } from "@/lib/order-parse";
 import { HOLD_HOURS, holdExpiry, liveInvoiceOn, requestForOrder } from "@/lib/admin/orders";
+import { payLinkOf } from "@/lib/invoice-sent";
 import { parseMoney, quoteTotals, saleReplyText } from "@/lib/admin/sales";
 import { requestReplySubject, threadFor } from "@/lib/admin/messages";
 import { buyerLabel } from "@/lib/admin/buyers";
@@ -132,9 +133,9 @@ export function SaleDesk({
   // That invoice's payment link, so a copied message can carry it.
   const payUrl = useMemo(
     () =>
-      deskInvoice
-        ? (invoices.find((i) => i.paypal_invoice_id === deskInvoice)?.recipient_view_url ?? null)
-        : null,
+      // Never the link of an invoice PayPal has not sent: a quote built
+      // around it would tell the buyer the invoice is out.
+      deskInvoice ? payLinkOf(invoices.find((i) => i.paypal_invoice_id === deskInvoice)) : null,
     [deskInvoice, invoices]
   );
   const saleTerms = useMemo(
