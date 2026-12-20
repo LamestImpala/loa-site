@@ -2,7 +2,7 @@
 
 How a sale is stored and moved from request to delivery: the order model, PayPal, shipping prices, the ship day runbook, labels, delivery tracking and review requests.
 
-Last checked against the code: 2026-12-20 (branch claude/payment-settlement)
+Last checked against the code: 2026-12-20 (branch claude/draft-invoice-wording)
 
 Screens are described in `docs/admin.md`. The request form and mail are in `docs/email.md`. Local development writes to the production database: check the write paths below with unit tests, not by clicking.
 
@@ -107,6 +107,7 @@ PayPal makes an invoice in two calls: create, which leaves a draft only the sell
 - **Sending the draft from PayPal's own site works too.** Check PayPal (and the automatic check) mirrors the new status and the pay link, and the card goes back to a normal invoiced card. That path sends no shop email; a Reddit buyer's message is then under "Copy invoice message".
 - **A stale read is not a draft.** Once PayPal has accepted a send, a read that still says `DRAFT`, or fails, is saved as `SENT` (`statusAfterSend`).
 - **A missing `invoices` row is not read as a draft.** If the row failed to save when the invoice was made, the card reads as an ordinary invoiced one until Check PayPal (or the automatic check) writes the row with PayPal's status.
+- **Wording follows what PayPal did.** The POST route's warnings for a failed save come from `saveWarnings`, which never calls a draft "out" and does not offer its link. Check PayPal's answer for an unpaid invoice comes from `unpaidCheckNotice`: a draft is "made but not sent", and one sent since the last look is "sent now". A check of every invoice counts drafts as "made but not sent", apart from "still unpaid".
 - Cancelling an unsent invoice deletes the draft on PayPal (`cancelInvoice` falls back to delete) and releases the records as usual.
 
 ### Webhook (`/api/paypal-webhook`)

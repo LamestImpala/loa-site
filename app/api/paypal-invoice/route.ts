@@ -10,6 +10,7 @@ import { KIND_LABELS, itemName, itemSpecLine, kindOf, shippingSentence } from "@
 import { liveInvoiceOn } from "@/lib/admin/orders";
 import { INVOICE_HOLD_UNTIL } from "@/lib/admin/records";
 import { mirrorInvoice } from "@/lib/admin/invoices-db";
+import { saveWarnings } from "@/lib/invoice-sent";
 import { settlePaidInvoice } from "@/lib/admin/sales-db";
 import { thankBuyer } from "@/lib/admin/paid-email";
 import { placeOrder, type PlacedOrder } from "@/lib/admin/orders-db";
@@ -323,21 +324,17 @@ export async function POST(req: NextRequest) {
     if (rowError) {
       console.error("paypal-invoice: failed to save invoice row:", rowError.message);
     }
+    // Worded for what PayPal did: a draft is never called "out".
     const warning =
       [
         result.warning,
-        stampError
-          ? "Couldn't save the invoice id on the records — link it by hand on the order's card (Ship → Orders)."
-          : null,
-        priceError
-          ? "Couldn't save an agreed price on a record. The buyer's invoice is right, but the sale may be recorded at the listed price: check the prices on the order's card."
-          : null,
-        orderError
-          ? `Couldn't save the order (${orderError}). The invoice is out, but it won't show on the Sell page.`
-          : null,
-        rowError
-          ? "Couldn't save the pending order. Copy the payment link now; it won't show on the Sell page."
-          : null,
+        ...saveWarnings({
+          sent: result.sent,
+          stampFailed: !!stampError,
+          priceFailed: !!priceError,
+          orderError,
+          rowFailed: !!rowError,
+        }),
       ]
         .filter(Boolean)
         .join(" ") || undefined;
