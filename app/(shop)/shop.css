@@ -10,6 +10,7 @@
  * Nov 2026: re-coloured for the engraved rabbit emblem — midnight indigo,
  * antique gold, burgundy — with the celestial hero and midnight-garden wall
  * (art in assets/brand-source, web copies from scripts/brand-images.mjs).
+ * Dec 2026: from 1024px up the wall is warm paper instead of the garden.
  *
  * Fonts: --font-fell / --font-fell-sc / --font-alice are set by next/font
  * in the shop layout;
@@ -37,6 +38,10 @@
      garden art is re-toned to the hero's indigo (scripts/garden-tone.mjs),
      so this is the same midnight as the sky, not the engraving's brown. */
   --color-garden: #0a1421;
+  /* The warm paper the sheet lies on from 1024px up, where it replaces the
+     garden wall: a shade deeper than the page, so the ivory sheet still
+     reads as a sheet. */
+  --color-paper: #e7d7b9;
   /* The celestial engraving's own sky at its left edge: the hero plate's
      ground, so the engraving can fade into it without a seam. */
   --color-sky: #0a1624;
@@ -3101,13 +3106,14 @@ html:has(.shop) {
   }
 }
 /* Everything below the hero hangs on the midnight-garden engraving as an
-   ivory sheet. The art is one scene, not a tile: a single screen-tall layer
-   (.shop-garden-art) that is pinned to the viewport while the sheet scrolls
-   past, so the garden stays in the side margins from A to Z. It rises out
-   of the garden's own dark ground under the hero (a quiet band between the
-   two engravings, drawn by ::before) and runs down to the footer.
-   position: sticky rather than background-attachment: fixed, which iOS
-   Safari ignores; no scroll listeners. */
+   ivory sheet (up to 1023px wide; from 1024px the wall is paper, see "the
+   paper wall" below). The art is one scene, not a tile: a single
+   screen-tall layer (.shop-garden-art) that is pinned to the viewport while
+   the sheet scrolls past, so the garden stays in the side margins from A to
+   Z. It rises out of the garden's own dark ground under the hero (a quiet
+   band between the two engravings, drawn by ::before) and runs down to the
+   footer. position: sticky rather than background-attachment: fixed, which
+   iOS Safari ignores; no scroll listeners. */
 .shop-garden {
   /* How far down the art takes to come up to full strength. */
   --garden-fade-in: clamp(24px, 2.8vw, 44px);
@@ -3184,6 +3190,43 @@ html:has(.shop) {
 /* The sheet is the page now: no extra bottom border on the last block. */
 .shop-garden-sheet > :last-child {
   margin-bottom: 0;
+}
+
+/* — the paper wall (1024px and up) — */
+/* On a desktop-width window the wall is plain warm paper, not the garden:
+   the paper colour, a faint shading in toward the two side edges, and two
+   tiled grains blended in soft light (a fine 440px grain and a slow 640px
+   mottle, both feTurbulence noise with the colour taken out, drawn inline
+   so nothing is fetched). The garden layer and the dark fade under the hero
+   are not drawn, so the wall no longer asks for the garden file here; the
+   footer keeps its own crop of it. The sheet's cast is lighter and warm,
+   for a light ground. Narrower windows keep the garden. The garden preload
+   in shop-hero.tsx stops at the same 1024px: change them together. */
+@media (min-width: 1024px) {
+  .shop-garden {
+    background-color: var(--color-paper);
+    background-image:
+      linear-gradient(
+        90deg,
+        rgb(122 78 33 / 0.055),
+        transparent 15% 85%,
+        rgb(122 78 33 / 0.055)
+      ),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='440' height='440'%3E%3Cfilter id='grain' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.73' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath d='M0 0h440v440H0z' filter='url(%23grain)' opacity='.34'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='tooth' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.017 .024' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath d='M0 0h640v640H0z' filter='url(%23tooth)' opacity='.19'/%3E%3C/svg%3E");
+    background-blend-mode: normal, soft-light, soft-light;
+  }
+  .shop-garden-art,
+  .shop-garden::before {
+    display: none;
+  }
+  .shop-garden-sheet {
+    box-shadow:
+      inset 0 0 0 6px var(--color-bg),
+      inset 0 0 0 7px var(--color-accent-2),
+      0 2px 5px rgb(65 42 18 / 0.09),
+      0 12px 36px rgb(65 42 18 / 0.12);
+  }
 }
 
 /* — the celestial strip (pages without the hero) — */

@@ -5,18 +5,20 @@ import { PageLayer } from "../page-transitions";
 import { WarmBandArt } from "./warm-band-art";
 
 // The garden wall is a CSS background, which the browser only finds once
-// the stylesheet has loaded and the page is laid out. On wider screens it
-// fills the margins of the first screen, so its AVIF (the file shop.css
-// picks there; same path and 641px break) is preloaded to start with the
-// fonts. Not on phones: the garden is a thin band there, and its bytes
-// would hold up the hero art and the covers. Nor the celestial strip: it
-// is 40px tall, and Next renders the 404 (which has one) on every page,
-// so its preload went out on the home page too.
+// the stylesheet has loaded and the page is laid out. On tablet-width
+// screens it fills the margins of the first screen, so its AVIF (the file
+// shop.css picks there; same path and 641px break) is preloaded to start
+// with the fonts. Not on phones: the garden is a thin band there, and its
+// bytes would hold up the hero art and the covers. Not from 1024px up
+// either: the wall is plain paper there (shop.css, same break), and only
+// the footer still draws the garden, far down the page. Nor the celestial
+// strip: it is 40px tall, and Next renders the 404 (which has one) on
+// every page, so its preload went out on the home page too.
 function preloadGarden() {
   preload("/images/brand/garden-indigo-1536.avif", {
     as: "image",
     type: "image/avif",
-    media: "(min-width: 641px)",
+    media: "(min-width: 641px) and (max-width: 1023.98px)",
   });
 }
 
@@ -58,8 +60,9 @@ export function CelestialBand() {
   );
 }
 
-// Wraps everything below the hero: the midnight-garden wallpaper as the
-// wall, with the listings on an ivory sheet hung in front of it.
+// Wraps everything below the hero: the wall, with the listings on an ivory
+// sheet in front of it. The wall is the midnight-garden wallpaper up to
+// 1023px wide and plain warm paper from 1024px (shop.css).
 export function GardenWall({ children }: { children: React.ReactNode }) {
   preloadGarden();
   return (
@@ -67,7 +70,8 @@ export function GardenWall({ children }: { children: React.ReactNode }) {
       <div className="shop-garden">
         {/* The engraving: one screen tall, pinned behind the sheet as it
             scrolls past, so it stays in the margins all the way down (and
-            stops at the wall's bottom edge, short of the footer). */}
+            stops at the wall's bottom edge, short of the footer). Not
+            drawn from 1024px up. */}
         <div className="shop-garden-art" aria-hidden="true" />
         <div className="shop-garden-sheet">{children}</div>
       </div>
