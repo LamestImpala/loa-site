@@ -35,6 +35,8 @@ export async function markSold(
     terms?: SaleTerms;
     requests: OrderRequest[]; // open requests (new/loaded)
     byId: Map<number, DbRecord>; // records the requests point at
+    into?: number; // the order this sale lands in (a paid invoice's own)
+    only?: boolean; // the order keeps only these records (see placeOrder)
   }
 ): Promise<SoldResult> {
   const { terms, requests, byId } = opts;
@@ -47,6 +49,8 @@ export async function markSold(
   const placed = await placeOrder(supabase, targets, buyer, "paid", {
     requests,
     extra,
+    into: opts.into,
+    only: opts.only,
   });
   const buyerName = buyer.trim() || placed.order.buyer_username || "";
   const { patches, soldIds, failure } = await writeSold(
@@ -56,24 +60,59 @@ export async function markSold(
     placed.order.id,
     terms?.prices
   );
-  // Best-effort: close the requests this sale finished. A failure leaves
-  // the request card with its manual buttons.
-  let finishedRequestIds: number[] = [];
-  if (!failure) {
-    const finished = finishedRequests(requests, new Set(soldIds), byId);
-    if (finished.length > 0) {
-      const { error } = await supabase
-        .from("order_requests")
-        .update({ status: "completed", updated_at: new Date().toISOString() })
-        .in(
-          "id",
-          finished.map((r) => r.id)
-        );
-      if (error) console.warn("order request auto-complete failed:", error.message);
-      else finishedRequestIds = finished.map((r) => r.id);
-    }
-  }
+  const finishedRequestIds = failure
+    ? []
+    : await closeFinished(supabase, requests, soldIds, byId);
   return { placed, patches, soldIds, failure, finishedRequestIds };
+}
+
+// Best-effort: close the requests a sale finished. A failure leaves the
+// request card with its manual buttons.
+async function closeFinished(
+  supabase: SupabaseClient,
+  requests: OrderRequest[],
+  soldIds: number[],
+  byId: Map<number, DbRecord>
+): Promise<number[]> {
+  const finished = finishedRequests(requests, new Set(soldIds), byId);
+  if (finished.length === 0) return [];
+  const { error } = await supabase
+    .from("order_requests")
+    .update({ status: "completed", updated_at: new Date().toISOString() })
+    .in(
+      "id",
+      finished.map((r) => r.id)
+    );
+  if (error) {
+    console.warn("order request auto-complete failed:", error.message);
+    return [];
+  }
+  return finished.map((r) => r.id);
+}
+
+// The open requests a server-side sale might finish, and the records they
+// point at (read fresh, so ones an earlier attempt sold count as sold).
+async function openRequests(
+  supabase: SupabaseClient,
+  targets: DbRecord[]
+): Promise<{ requests: OrderRequest[]; byId: Map<number, DbRecord> }> {
+  const { data: reqRows, error: reqError } = await supabase
+    .from("order_requests")
+    .select("*")
+    .in("status", ["new", "loaded"])
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (reqError) throw new Error(`Couldn't read order requests: ${reqError.message}`);
+  const requests = (reqRows ?? []) as OrderRequest[];
+  const wanted = [...new Set(requests.flatMap((r) => r.record_ids ?? []))];
+  const { data: wantedRows, error: wantedError } = wanted.length
+    ? await supabase.from("records").select("*").in("id", wanted)
+    : { data: [], error: null };
+  if (wantedError) throw new Error(`Couldn't read records: ${wantedError.message}`);
+  const byId = new Map(
+    [...((wantedRows ?? []) as DbRecord[]), ...targets].map((r) => [r.id, r])
+  );
+  return { requests, byId };
 }
 
 // The record half of a sale, into an order that's already placed: each
@@ -125,10 +164,19 @@ export type Settled =
   | { kind: "none" }; // no open order on this invoice — already settled
 
 // A paid invoice becomes a sale: the open (invoiced or held) order it
-// belongs to, its unsold records sold to the order's buyer at their
-// negotiated prices. Safe to run again — a settled order with nothing
-// left unsold is a no-op, and one a failed write left half-sold gets the
-// rest — so the webhook, its retries and the inbox check can all call it.
+// belongs to, the unsold records on that invoice sold to the order's buyer
+// at their negotiated prices. Safe to run again: a settled order with
+// nothing left unsold is a no-op, and one a failed write left half-sold
+// gets the rest, so the webhook, its retries and the inbox check can all
+// call it.
+//
+// Two rules keep a payment from selling the wrong thing:
+//   - Only the records on the invoice are sold. A record the seller took
+//     off the deal before invoicing can still be in the order; the buyer
+//     did not pay for it (see invoiceRecords).
+//   - One caller settles. The webhook and the inbox check can arrive
+//     together, so the order is claimed in one conditional write
+//     (invoiced/held -> paid) and whoever loses that write does nothing.
 export async function settlePaidInvoice(
   supabase: SupabaseClient,
   invoiceId: string
@@ -145,16 +193,11 @@ export async function settlePaidInvoice(
   const order = orderRow as Order | null;
   if (!order) return { kind: "none" };
 
-  const { data: recRows, error: recError } = await supabase
-    .from("records")
-    .select("*")
-    .eq("order_id", order.id)
-    .eq("sold", false);
-  if (recError) throw new Error(`Couldn't read the records: ${recError.message}`);
-  const targets = (recRows ?? []) as DbRecord[];
+  const targets = await invoiceRecords(supabase, invoiceId, order.id);
   if (order.status === "paid") {
     // Settled before. Unsold records still on it are a sale that stopped
-    // partway (a failed write): finish them in the same order.
+    // partway (a failed write): finish them in the same order, and close
+    // the requests the first attempt left open.
     if (targets.length === 0) return { kind: "none" };
     const { soldIds, failure } = await writeSold(
       supabase,
@@ -162,42 +205,83 @@ export async function settlePaidInvoice(
       order.buyer_username,
       order.id
     );
+    if (!failure) {
+      const { requests, byId } = await openRequests(supabase, targets);
+      await closeFinished(supabase, requests, soldIds, byId);
+    }
     return { kind: "sold", orderId: order.id, soldIds, failure };
   }
-  if (targets.length === 0) {
-    const { error } = await supabase
+
+  // Read what the sale needs before claiming the order, so a failed read
+  // leaves it open for the next check.
+  const { requests, byId } =
+    targets.length > 0
+      ? await openRequests(supabase, targets)
+      : { requests: [], byId: new Map<number, DbRecord>() };
+
+  const openStatus = order.status;
+  const { data: claimed, error: claimError } = await supabase
+    .from("orders")
+    .update({ status: "paid", updated_at: new Date().toISOString() })
+    .eq("id", order.id)
+    .in("status", ["invoiced", "held"])
+    .select("id");
+  if (claimError) throw new Error(`Couldn't close the order: ${claimError.message}`);
+  // Another check got there first and is making the sale.
+  if ((claimed ?? []).length === 0) return { kind: "none" };
+  if (targets.length === 0) return { kind: "closed", orderId: order.id };
+
+  let result: SoldResult;
+  try {
+    result = await markSold(supabase, targets, order.buyer_username, {
+      requests,
+      byId,
+      into: order.id,
+      only: true,
+    });
+  } catch (e) {
+    // The order could not be written, so nothing sold: hand the claim
+    // back and let the next check try again.
+    await supabase
       .from("orders")
-      .update({ status: "paid", updated_at: new Date().toISOString() })
-      .eq("id", order.id);
-    if (error) throw new Error(`Couldn't close the order: ${error.message}`);
-    return { kind: "closed", orderId: order.id };
+      .update({ status: openStatus, updated_at: new Date().toISOString() })
+      .eq("id", order.id)
+      .eq("status", "paid");
+    throw e;
   }
-
-  const { data: reqRows, error: reqError } = await supabase
-    .from("order_requests")
-    .select("*")
-    .in("status", ["new", "loaded"])
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (reqError) throw new Error(`Couldn't read order requests: ${reqError.message}`);
-  const requests = (reqRows ?? []) as OrderRequest[];
-  const wanted = [...new Set(requests.flatMap((r) => r.record_ids ?? []))];
-  const { data: wantedRows, error: wantedError } = wanted.length
-    ? await supabase.from("records").select("*").in("id", wanted)
-    : { data: [], error: null };
-  if (wantedError) throw new Error(`Couldn't read records: ${wantedError.message}`);
-  const byId = new Map(
-    [...((wantedRows ?? []) as DbRecord[]), ...targets].map((r) => [r.id, r])
-  );
-
-  const result = await markSold(supabase, targets, order.buyer_username, {
-    requests,
-    byId,
-  });
   return {
     kind: "sold",
     orderId: result.placed.order.id,
     soldIds: result.soldIds,
     failure: result.failure,
   };
+}
+
+// The unsold records in an order that a PayPal invoice covers: the ones
+// stamped with its id, and the ones its `invoices` row lists (the stamp is
+// a separate write that can fail). Only when neither says anything about
+// the invoice, for any record in the order sold or not, does every unsold
+// record count, as it did before the invoice kept a list.
+async function invoiceRecords(
+  supabase: SupabaseClient,
+  invoiceId: string,
+  orderId: number
+): Promise<DbRecord[]> {
+  const [recs, inv] = await Promise.all([
+    supabase.from("records").select("*").eq("order_id", orderId),
+    supabase
+      .from("invoices")
+      .select("record_ids")
+      .eq("paypal_invoice_id", invoiceId)
+      .maybeSingle(),
+  ]);
+  if (recs.error) throw new Error(`Couldn't read the records: ${recs.error.message}`);
+  if (inv.error) throw new Error(`Couldn't read the invoice: ${inv.error.message}`);
+  const members = (recs.data ?? []) as DbRecord[];
+  const listed = new Set<number>(
+    ((inv.data as { record_ids?: number[] | null } | null)?.record_ids ?? []).map(Number)
+  );
+  const onInvoice = (r: DbRecord) => r.paypal_invoice_id === invoiceId || listed.has(r.id);
+  const unsold = members.filter((r) => !r.sold);
+  return listed.size > 0 || members.some(onInvoice) ? unsold.filter(onInvoice) : unsold;
 }

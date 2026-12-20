@@ -151,7 +151,12 @@ export function PaypalCheckProvider({ children }: { children: ReactNode }) {
           }
           return "paid";
         }
-        if (!quiet) {
+        if (!quiet && body.status === "PARTIALLY_PAID") {
+          pushToast(
+            "info",
+            `Invoice ${id} is only part paid. Its records stay held and nothing is sold until the rest comes in.`
+          );
+        } else if (!quiet) {
           pushToast(
             "info",
             `Invoice ${id}: not paid yet (${body.status}).${

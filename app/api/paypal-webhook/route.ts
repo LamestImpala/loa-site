@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mirrorInvoice } from "@/lib/admin/invoices-db";
+import { isOurInvoice, mirrorInvoice } from "@/lib/admin/invoices-db";
 import { settlePaidInvoice, type Settled } from "@/lib/admin/sales-db";
 import {
   WEBHOOK_HEADERS,
@@ -76,20 +76,8 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = serviceSupabase();
     // Ours only: an invoice the admin sent has an invoices row or an order.
-    const [{ data: row }, { data: orderRow }] = await Promise.all([
-      supabase
-        .from("invoices")
-        .select("paypal_invoice_id")
-        .eq("paypal_invoice_id", invoiceId)
-        .maybeSingle(),
-      supabase
-        .from("orders")
-        .select("id")
-        .eq("paypal_invoice_id", invoiceId)
-        .limit(1)
-        .maybeSingle(),
-    ]);
-    if (!row && !orderRow) {
+    // A lookup that fails throws, so PayPal gets a 500 and delivers again.
+    if (!(await isOurInvoice(supabase, invoiceId))) {
       return NextResponse.json({ ignored: `unknown invoice ${invoiceId}` });
     }
 

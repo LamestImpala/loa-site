@@ -21,12 +21,19 @@ export type PlacedOrder = {
   created: boolean;
   movedIds: number[]; // records that now point at the order (didn't before)
   cancelledIds: number[]; // held orders emptied by the move, now cancelled
+  releasedIds: number[]; // records the order let go, back on the shop (see `only`)
 };
 
 // Put a sale's records in an order: continue the open one they share, or
 // start a new one and move the records to it. A held order the records
 // leave behind is cancelled once empty; an invoiced one keeps its live
 // PayPal invoice and stays in the inbox until that's dealt with.
+//
+// An order that is invoiced or paid covers exactly the records in that
+// sale. A record the seller took off the deal first is still in the order
+// it was held in, so `only` lets those go: off the order, hold and agreed
+// price cleared, back on the shop. Without it they would be sold with the
+// rest when the invoice is paid.
 export async function placeOrder(
   supabase: SupabaseClient,
   targets: OrderTarget[],
@@ -39,12 +46,20 @@ export async function placeOrder(
     // for that buyer. A lapsed order its records were left in belongs to
     // someone else.
     requestId?: number;
+    // Land in this order whatever state it is in. A paid invoice settles
+    // into its own order, which is no longer open by the time it is
+    // written, and must never start a second one.
+    into?: number;
+    // The order keeps only these records (an invoice or a settled sale).
+    only?: boolean;
   } = {}
 ): Promise<PlacedOrder> {
   const name = buyer.trim().replace(/^u\//, "");
   const prevIds = [
     ...new Set(
-      targets.map((r) => r.order_id).filter((id): id is number => id != null)
+      [...targets.map((r) => r.order_id), opts.into].filter(
+        (id): id is number => id != null
+      )
     ),
   ];
   let existing = new Map<number, Order>();
@@ -64,7 +79,15 @@ export async function placeOrder(
         { name, email: opts.extra?.buyer_email }
       )
     : null;
-  const reuse = opts.requestId == null ? pickOrder(targets, name, existing) : null;
+  if (opts.into != null && !existing.has(opts.into)) {
+    throw new Error(`Couldn't read order ${opts.into}`);
+  }
+  const reuse =
+    opts.into != null
+      ? (existing.get(opts.into) ?? null)
+      : opts.requestId == null
+        ? pickOrder(targets, name, existing)
+        : null;
   let order: Order;
   let created = false;
   if (reuse) {
@@ -130,7 +153,52 @@ export async function placeOrder(
       .eq("id", id);
     if (!error) cancelledIds.push(id);
   }
-  return { order, created, movedIds, cancelledIds };
+  const releasedIds = opts.only
+    ? await releaseOthers(supabase, order.id, new Set(targets.map((r) => r.id)), now)
+    : [];
+  return { order, created, movedIds, cancelledIds, releasedIds };
+}
+
+// Let go of an order's unsold records that are not in `keep`. One on a
+// PayPal invoice stays: its hold ends with that invoice, not here. Never
+// throws. The order is already saved, and a paid invoice only ever sells
+// the records it lists (settlePaidInvoice), so a record left attached is
+// untidy, not sold.
+async function releaseOthers(
+  supabase: SupabaseClient,
+  orderId: number,
+  keep: Set<number>,
+  now: string
+): Promise<number[]> {
+  const { data, error } = await supabase
+    .from("records")
+    .select("id, paypal_invoice_id")
+    .eq("order_id", orderId)
+    .eq("sold", false);
+  if (error) {
+    console.error("placeOrder: couldn't read the order's other records:", error.message);
+    return [];
+  }
+  const rest = ((data ?? []) as Pick<DbRecord, "id" | "paypal_invoice_id">[])
+    .filter((r) => !keep.has(r.id) && !r.paypal_invoice_id)
+    .map((r) => r.id);
+  if (rest.length === 0) return [];
+  const { error: releaseError } = await supabase
+    .from("records")
+    .update({
+      hold_buyer: null,
+      hold_until: null,
+      order_id: null,
+      negotiated_price: null,
+      updated_at: now,
+    })
+    .in("id", rest)
+    .eq("sold", false);
+  if (releaseError) {
+    console.error("placeOrder: couldn't release the order's other records:", releaseError.message);
+    return [];
+  }
+  return rest;
 }
 
 // Rename the buyer on an order and mirror it onto the records and parcels

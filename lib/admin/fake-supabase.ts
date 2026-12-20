@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // update / delete with eq, neq, in, is, gte, lt, or (is.null / lt), order,
 // limit, single, maybeSingle, head counts and counted deletes. Rows are
 // plain objects; `fail` makes the next matching write error, to test
-// partial failures. `rpc` runs the stand-in a test puts in `db.rpcs`.
+// partial failures, and `failRead` the next read of a table. `rpc` runs the stand-in a test puts in `db.rpcs`.
 
 type Row = Record<string, unknown>;
 type Filter = (r: Row) => boolean;
@@ -16,6 +16,8 @@ export type FakeDb = {
   // The next insert into `table` errors instead of saving — once, unless
   // `when` is given, in which case every insert it matches errors.
   failInsert: { table: string; message: string; code?: string; when?: (row: Row) => boolean }[];
+  // The next read of `table` errors instead of answering, once.
+  failRead: { table: string; message: string }[];
   // Stand-ins for database functions, by name. A name that isn't here
   // answers the way PostgREST does for a function that doesn't exist.
   rpcs: Record<
@@ -28,7 +30,7 @@ export function fakeSupabase(tables: Record<string, Row[]>): {
   client: SupabaseClient;
   db: FakeDb;
 } {
-  const db: FakeDb = { tables, fail: [], failInsert: [], rpcs: {} };
+  const db: FakeDb = { tables, fail: [], failInsert: [], failRead: [], rpcs: {} };
   let nextId = 1000;
 
   function builder(table: string) {
@@ -71,6 +73,11 @@ export function fakeSupabase(tables: Record<string, Row[]>): {
       }
       const hit = matching();
       if (op === "select") {
+        const unread = db.failRead.find((f) => f.table === table);
+        if (unread) {
+          db.failRead = db.failRead.filter((f) => f !== unread);
+          return { data: null, error: { message: unread.message } };
+        }
         return head ? { data: null, error: null, count: hit.length } : { data: hit, error: null, ...(count ? { count: hit.length } : {}) };
       }
       const failing = db.fail.find((f) => f.table === table && hit.some((r) => r.id === f.id));

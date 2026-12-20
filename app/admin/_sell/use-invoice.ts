@@ -126,6 +126,8 @@ export function useInvoice() {
     }
     if (body.invoice) upsertInvoiceLocal(body.invoice);
     if (body.placed) applyPlacedOrder(body.placed);
+    // Records taken off the deal before invoicing left the order.
+    const released = body.placed?.releasedIds?.length ?? 0;
 
     // The request has been acted on: it's no longer new.
     const req = job.request;
@@ -196,6 +198,12 @@ export function useInvoice() {
       pushToast(
         "info",
         "The invoice is made, but PayPal didn't hand back the pay link. Use Check PayPal on its card to fetch it."
+      );
+    }
+    if (released > 0) {
+      pushToast(
+        "info",
+        `${released} record${released === 1 ? "" : "s"} you took off this deal ${released === 1 ? "is" : "are"} back on the shop.`
       );
     }
     if (body.warning) pushToast("info", body.warning);

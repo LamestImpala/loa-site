@@ -944,8 +944,8 @@ export function AdminProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  // Mirror a placement: the order row, the held orders it emptied, and
-  // the records that moved into it.
+  // Mirror a placement: the order row, the held orders it emptied, the
+  // records that moved into it, and the ones it let go.
   const applyPlacedOrder = useCallback(
     (placed: PlacedOrder) => {
       upsertOrderLocal(placed.order);
@@ -960,6 +960,16 @@ export function AdminProvider({ children }: { children: ReactNode }) {
         setRecords((prev) =>
           prev.map((r) =>
             moved.has(r.id) ? { ...r, order_id: placed.order.id } : r
+          )
+        );
+      }
+      if (placed.releasedIds?.length) {
+        const released = new Set(placed.releasedIds);
+        setRecords((prev) =>
+          prev.map((r) =>
+            released.has(r.id)
+              ? { ...r, hold_buyer: null, hold_until: null, order_id: null, negotiated_price: null }
+              : r
           )
         );
       }

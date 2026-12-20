@@ -118,12 +118,13 @@ export type InvoiceResult = {
 // Invoice statuses that count as paid for tracking and for closing a
 // pending order. A partly refunded invoice is still a paid one — the
 // order ships; the refunded part is recorded on it.
-export const PAID_STATUSES = new Set([
-  "PAID",
-  "MARKED_AS_PAID",
-  "PARTIALLY_PAID",
-  "PARTIALLY_REFUNDED",
-]);
+export const PAID_STATUSES = new Set(["PAID", "MARKED_AS_PAID", "PARTIALLY_REFUNDED"]);
+
+// Some money has come in but a balance is still owed. Not paid: the
+// records stay held and unsold until the rest arrives. Not cancellable
+// either, since the invoice carries a payment. The shop's invoices do not
+// offer part payment, so this is a payment recorded by hand in PayPal.
+export const PART_PAID_STATUS = "PARTIALLY_PAID";
 
 // The whole payment went back to the buyer: the order is over.
 export const REFUNDED_STATUSES = new Set(["REFUNDED", "MARKED_AS_REFUNDED"]);

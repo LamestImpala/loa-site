@@ -19,6 +19,7 @@ import {
   getInvoicePayment,
   invoiceTerms,
   PAID_STATUSES,
+  PART_PAID_STATUS,
   REFUNDED_STATUSES,
   paypalConfigured,
 } from "@/lib/paypal";
@@ -42,8 +43,9 @@ import {
 //   GET    ?id=INV2-…              — read the invoice's status from PayPal
 //     and mirror it (status, payment link, paid_at) onto the row. While
 //     it's still payable, its unsold records are (re)held until resolved;
-//     once paid, its order's records are sold (settlePaidInvoice — the
-//     same write the /api/paypal-webhook makes).
+//     once paid, the records on it are sold (settlePaidInvoice — the
+//     same write the /api/paypal-webhook makes). A part payment is not
+//     paid: the hold stays and nothing is sold.
 //   DELETE ?id=INV2-…              — cancel the invoice on PayPal, cancel
 //     its order, and release the records (stamp + hold + order cleared).
 
@@ -248,7 +250,10 @@ export async function POST(req: NextRequest) {
         .in("status", ["new", "loaded"])
         .order("created_at", { ascending: false })
         .limit(50);
+      // `only`: a record taken off the deal before invoicing leaves the
+      // order here, so paying this invoice can't sell it.
       placed = await placeOrder(supabase, recs, buyer, "invoiced", {
+        only: true,
         requests: (openRequests ?? []) as OrderRequest[],
         extra: {
           paypal_invoice_id: result.invoiceId,
@@ -409,6 +414,16 @@ export async function DELETE(req: NextRequest) {
     if (PAID_STATUSES.has(payment.status)) {
       return NextResponse.json(
         { error: `Invoice is ${payment.status} — it can't be cancelled.` },
+        { status: 409 }
+      );
+    }
+    // Money has come in on it: cancelling would strand that payment.
+    if (payment.status === PART_PAID_STATUS) {
+      return NextResponse.json(
+        {
+          error:
+            "Invoice has a part payment on it, so it can't be cancelled here. Refund it in PayPal first, or wait for the rest.",
+        },
         { status: 409 }
       );
     }
