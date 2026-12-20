@@ -35,7 +35,7 @@ const SECTIONS: { move: DealMove; id: string; title: string; sub: string; empty:
     move: "you",
     id: "your-move",
     title: "Your move",
-    sub: "New requests, buyers who wrote back, holds that ran out and invoices nobody has paid.",
+    sub: "New requests, buyers who wrote back, holds that ran out, and invoices nobody has paid or PayPal did not send.",
     empty: "Nothing is waiting on you.",
   },
   {

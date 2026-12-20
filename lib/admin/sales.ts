@@ -215,14 +215,16 @@ const ON_HOLD = "Everything is on hold for you until it's paid.";
 // The message that goes with a sale's figures: the quote, then how to
 // pay. Once the invoice is out the message carries its payment link
 // (`payUrl`), or, for an email buyer whose link didn't come back, says
-// PayPal has emailed it (`invoiced`). Before that, a Reddit buyer is
+// PayPal has emailed it (`invoiced`). `invoiced` means PayPal sent it: an
+// invoice that came back as a draft is not out, so pass false and no link
+// (lib/invoice-sent.ts). Before that, a Reddit buyer is
 // asked for a PayPal email; an email buyer already gave one, so the
 // invoice goes to the address the message is sent to.
 export function saleReplyText(a: {
   buyer: string;
   email?: string | null;
   payUrl?: string | null; // the live invoice's payment link, once there is one
-  invoiced?: boolean; // the invoice is out, link or no link
+  invoiced?: boolean; // PayPal sent the invoice, link or no link (never a draft)
   lines: string[];
   subtotal: number;
   credit: number;

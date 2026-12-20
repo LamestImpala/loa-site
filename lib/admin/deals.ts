@@ -9,6 +9,7 @@ import {
   type RequestStanding,
 } from "./orders.ts";
 import { latestEmailToOrder, looseThreads, threadFor, type LooseThread } from "./messages.ts";
+import { invoiceUnsent } from "../invoice-sent.ts";
 
 // The Sell page shows one card per sale. A sale ("deal") is whatever the
 // tables hold about one buyer wanting one set of records: their shop
@@ -24,13 +25,22 @@ export type DealMove = "you" | "buyer" | "paid";
 
 // The one main button a card shows:
 //   reply    the buyer wrote and nobody has read it
+//   send     PayPal made the invoice but did not send it: send that one
 //   invoice  send the PayPal invoice
 //   offer    the hold ran out and someone else is next in line
 //   close    nothing left to do but file it away
 //   remind   the invoice has sat unpaid, with nothing said, for a day
 //   thank    paid, and the buyer hasn't been told it arrived
 //   none     nothing to do
-export type DealNext = "reply" | "invoice" | "offer" | "close" | "remind" | "thank" | "none";
+export type DealNext =
+  | "reply"
+  | "send"
+  | "invoice"
+  | "offer"
+  | "close"
+  | "remind"
+  | "thank"
+  | "none";
 
 export type Deal = {
   key: string; // stable while the sale is open, so a card keeps its place
@@ -61,6 +71,8 @@ export type Deal = {
   lapsed: boolean; // their hold ran out
   holdHoursLeft: number | null; // on a running hold not yet invoiced
   stale: boolean; // invoiced, unpaid and quiet for STALE_INVOICE_HOURS
+  // Invoiced, but PayPal never sent the invoice: the buyer has had nothing.
+  unsent: boolean;
   nextInLine: OrderRequest | null; // who gets a lapsed hold's records next
   thanked: boolean; // paid, and the buyer has been told
 };
@@ -129,16 +141,19 @@ function ordersByRequest(requests: OrderRequest[], open: OpenOrder[]) {
 
 const RANK: Record<DealNext, number> = {
   reply: 0,
-  invoice: 1,
-  offer: 2,
-  remind: 3,
-  thank: 4,
-  close: 5,
-  none: 6,
+  send: 1,
+  invoice: 2,
+  offer: 3,
+  remind: 4,
+  thank: 5,
+  close: 6,
+  none: 7,
 };
 
 // Where an open sale stands, once its facts are in hand. The buyer's
-// unread mail comes first whatever else is true. An invoice is theirs to
+// unread mail comes first whatever else is true. An invoice PayPal never
+// sent is yours to send, however old: the buyer cannot pay or be reminded
+// of something they were never sent. A sent invoice is theirs to
 // pay until it has sat quiet for a day. A hold that ran out goes to the
 // next buyer in line; with nobody waiting it is invoiced anyway, unless
 // the buyer was already written to and never answered. A live hold is
@@ -146,6 +161,7 @@ const RANK: Record<DealNext, number> = {
 function whoseMove(a: {
   needsReply: boolean;
   invoiced: boolean;
+  unsent: boolean;
   stale: boolean;
   lapsed: boolean;
   nextInLine: boolean;
@@ -155,6 +171,7 @@ function whoseMove(a: {
 }): { move: DealMove; next: DealNext } {
   if (a.needsReply) return { move: "you", next: "reply" };
   if (a.invoiced) {
+    if (a.unsent) return { move: "you", next: "send" };
     return a.stale ? { move: "you", next: "remind" } : { move: "buyer", next: "none" };
   }
   if (a.lapsed) {
@@ -232,6 +249,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
     const lastSpoke = Math.max(ms(mail.lastOut?.received_at), said[key] ?? 0);
     const heardAt = Math.max(ms(req.created_at), ms(mail.latestIn?.received_at));
     const stale = o ? isStale(o, lastSpoke) : false;
+    const unsent = invoiced && invoiceUnsent(o?.invoice?.status);
 
     deals.push({
       key,
@@ -239,6 +257,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       ...whoseMove({
         needsReply: mail.unread > 0 && mail.wroteLast,
         invoiced,
+        unsent,
         stale,
         lapsed,
         nextInLine: nextInLine != null,
@@ -269,6 +288,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       lapsed,
       holdHoursLeft: hoursLeft(o, now),
       stale,
+      unsent,
       nextInLine,
       thanked: false,
     });
@@ -312,6 +332,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       : 0;
     const lastSpoke = Math.max(ms(mail.lastOut?.received_at), mailedAt, said[key] ?? 0);
     const stale = isStale(o, lastSpoke);
+    const unsent = invoiced && invoiceUnsent(o.invoice?.status);
 
     deals.push({
       key,
@@ -319,6 +340,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       ...whoseMove({
         needsReply: mail.unread > 0 && mail.wroteLast,
         invoiced,
+        unsent,
         stale,
         lapsed,
         nextInLine: nextInLine != null,
@@ -348,6 +370,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       lapsed,
       holdHoursLeft: hoursLeft(o, now),
       stale,
+      unsent,
       nextInLine,
       thanked: false,
     });
@@ -377,6 +400,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       lapsed: false,
       holdHoursLeft: null,
       stale: false,
+      unsent: false,
       nextInLine: null,
       thanked: false,
     });
@@ -410,6 +434,7 @@ export function buildDeals(data: DealInput, now: number = Date.now()): Deal[] {
       lapsed: false,
       holdHoursLeft: null,
       stale: false,
+      unsent: false,
       nextInLine: null,
       thanked,
     });

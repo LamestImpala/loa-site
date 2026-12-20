@@ -14,6 +14,7 @@ import {
   SHIP_TO_RULE_ON_INVOICE,
   countKinds,
 } from "./items.ts";
+import { sendPlan, statusAfterSend } from "./invoice-sent.ts";
 
 const PAYPAL_ENVS: Record<string, string> = {
   sandbox: "https://api-m.sandbox.paypal.com",
@@ -111,7 +112,11 @@ const TERMS = invoiceTerms([]);
 export type InvoiceResult = {
   invoiceId: string;
   status: string;
+  // Whether PayPal accepted the send. False means the invoice exists only
+  // as a draft: the buyer has been sent nothing (lib/invoice-sent.ts).
+  sent: boolean;
   recipientViewUrl: string | null;
+  sendError?: string; // what PayPal answered when the send failed
   warning?: string;
 };
 
@@ -527,6 +532,7 @@ export async function createAndSendInvoice(args: {
   memo: string;
   terms?: string;
   recipientEmail?: string;
+  retryDelayMs?: number; // the pause before the one retry of a failed send
 }): Promise<InvoiceResult> {
   const token = await getPayPalAccessToken();
   const headers = {
@@ -596,37 +602,32 @@ export async function createAndSendInvoice(args: {
     created?.id ?? created?.href?.split("/").pop();
   if (!invoiceId) throw new Error("PayPal did not return an invoice id");
 
-  // From here on the draft exists — never throw the id away.
+  // From here on the draft exists — never throw the id away. A send that
+  // fails leaves it a draft and says so (`sent: false`): the caller must
+  // not tell the buyer anything. Once PayPal has accepted the send, a
+  // failure reading the invoice back never turns it into "not sent".
+  let accepted = false;
   try {
-    const sendBody = JSON.stringify({
-      send_to_invoicer: false,
-      send_to_recipient: !!args.recipientEmail,
-    });
-    const trySend = () =>
-      fetch(`${base}/v2/invoicing/invoices/${invoiceId}/send`, {
-        method: "POST",
-        headers,
-        body: sendBody,
-      });
-    let sendRes = await trySend();
-    if (sendRes.status !== 200 && sendRes.status !== 202) {
+    const toRecipient = !!args.recipientEmail;
+    let send = await postSend(base, headers, invoiceId, toRecipient);
+    if (!send.ok) {
       // Live occasionally rejects a send issued immediately after create
       // (draft not yet propagated) — log the full response and retry once.
-      const firstFail = await sendRes.text().catch(() => "");
-      console.error(`paypal send failed (${sendRes.status}), retrying:`, firstFail);
-      await new Promise((r) => setTimeout(r, 1500));
-      sendRes = await trySend();
+      console.error(`paypal send failed (${send.status}), retrying:`, send.detail);
+      await new Promise((r) => setTimeout(r, args.retryDelayMs ?? 1500));
+      send = await postSend(base, headers, invoiceId, toRecipient);
     }
-    if (sendRes.status !== 200 && sendRes.status !== 202) {
-      const detail = await sendRes.text().catch(() => "");
-      console.error(`paypal send retry failed (${sendRes.status}):`, detail);
+    if (!send.ok) {
+      console.error(`paypal send retry failed (${send.status}):`, send.detail);
       return {
         invoiceId,
         status: "DRAFT",
+        sent: false,
         recipientViewUrl: null,
-        warning: `Draft created but sending failed (${sendRes.status}) ${detail.slice(0, 200)} — send it from the PayPal dashboard.`,
+        sendError: `(${send.status}) ${send.detail.slice(0, 200)}`.trim(),
       };
     }
+    accepted = true;
 
     const detailRes = await fetch(`${base}/v2/invoicing/invoices/${invoiceId}`, {
       headers,
@@ -637,24 +638,105 @@ export async function createAndSendInvoice(args: {
       meta.recipient_view_url ?? meta.payer_view_url ?? null;
     return {
       invoiceId,
-      status: invoice?.status ?? "SENT",
+      status: statusAfterSend(invoice?.status),
+      sent: true,
       recipientViewUrl,
-      ...(recipientViewUrl
-        ? {}
-        : {
-            warning:
-              "Invoice sent, but PayPal returned no share link — find it in the PayPal dashboard.",
-          }),
+      ...(recipientViewUrl ? {} : { warning: NO_LINK_WARNING }),
     };
   } catch {
+    if (accepted) {
+      return {
+        invoiceId,
+        status: "SENT",
+        sent: true,
+        recipientViewUrl: null,
+        warning: NO_LINK_WARNING,
+      };
+    }
     return {
       invoiceId,
       status: "DRAFT",
+      sent: false,
       recipientViewUrl: null,
-      warning:
-        "Draft created but sending failed — send it from the PayPal dashboard.",
+      sendError: "PayPal could not be reached.",
     };
   }
+}
+
+const NO_LINK_WARNING =
+  "Invoice sent, but PayPal returned no share link — find it in the PayPal dashboard.";
+
+// One call to PayPal's send endpoint for an invoice that already exists.
+// 200 and 202 both mean PayPal took it.
+async function postSend(
+  base: string,
+  headers: Record<string, string>,
+  invoiceId: string,
+  toRecipient: boolean
+): Promise<{ ok: true } | { ok: false; status: number; detail: string }> {
+  const res = await fetch(
+    `${base}/v2/invoicing/invoices/${encodeURIComponent(invoiceId)}/send`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ send_to_invoicer: false, send_to_recipient: toRecipient }),
+    }
+  );
+  if (res.status === 200 || res.status === 202) return { ok: true };
+  return { ok: false, status: res.status, detail: await res.text().catch(() => "") };
+}
+
+// The address an invoice is made out to, if it has one. A Reddit buyer's
+// invoice has none: it is paid from a shared link. Pure, tested on
+// fixture JSON.
+export function recipientEmailFromInvoice(invoice: unknown): string | null {
+  const email = (
+    (invoice ?? {}) as {
+      primary_recipients?: { billing_info?: { email_address?: unknown } }[];
+    }
+  ).primary_recipients?.[0]?.billing_info?.email_address;
+  return typeof email === "string" && email.trim() ? email.trim() : null;
+}
+
+// "Send it now" for an invoice PayPal made but did not send. It reads the
+// invoice first and sends only one that is still unsent, so it can never
+// make a second invoice or send one twice:
+//   sent     it was unsent and PayPal has now taken the send
+//   already  it is already out with the buyer (sent from PayPal's site)
+//   closed   paid, part paid, refunded or cancelled: nothing was done
+// A send PayPal refuses throws, with PayPal's answer in the message.
+export async function sendExistingInvoice(
+  invoiceId: string
+): Promise<{ kind: "sent" | "already" | "closed"; status: string }> {
+  const token = await getPayPalAccessToken();
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  };
+  const base = paypalBase();
+  const res = await fetch(
+    `${base}/v2/invoicing/invoices/${encodeURIComponent(invoiceId)}`,
+    { headers }
+  );
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`PayPal invoice lookup failed (${res.status}) ${detail.slice(0, 300)}`);
+  }
+  const invoice = await res.json().catch(() => ({}));
+  const status: string = typeof invoice?.status === "string" ? invoice.status : "UNKNOWN";
+  const plan = sendPlan(status);
+  if (plan !== "send") return { kind: plan, status };
+  const send = await postSend(
+    base,
+    headers,
+    invoiceId,
+    recipientEmailFromInvoice(invoice) != null
+  );
+  if (!send.ok) {
+    console.error(`paypal send-again failed (${send.status}):`, send.detail);
+    throw new Error(`PayPal would not send it (${send.status}) ${send.detail.slice(0, 200)}`.trim());
+  }
+  return { kind: "sent", status: "SENT" };
 }
 
 // The PayPal-Transmission headers a webhook delivery carries, which PayPal

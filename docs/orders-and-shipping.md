@@ -96,6 +96,19 @@ Credentials exist only on the server. Env var names: `PAYPAL_CLIENT_ID`, `PAYPAL
 - The admin runs the check by itself when it loads, at most every 15 minutes (`app/admin/_shell/paypal-check.tsx`).
 - An invoice unpaid and quiet for 24 hours moves its card to Your move with a reminder button (`STALE_INVOICE_HOURS`).
 
+### An invoice PayPal made but did not send
+
+PayPal makes an invoice in two calls: create, which leaves a draft only the seller can see, then send. `createAndSendInvoice` tries the send twice. If both fail it answers `sent: false`, status `DRAFT`, no pay link, and PayPal's answer in `sendError`. The rules for that case are in `lib/invoice-sent.ts`:
+
+- **The records stay held.** The POST route still places the order as invoiced, stamps the until-paid hold and saves the `invoices` row, with status `DRAFT`. The draft exists on PayPal, so making a second invoice would leave two.
+- **Nothing goes to the buyer.** `use-invoice.ts` asks `invoiceOutcome`: for a draft the shop's own email is not sent and no message is copied for Reddit. The seller gets one notice (`draftNotice`) instead of "Invoice sent". `saleReplyText` is given `invoiced: false` and no link, so its text cannot claim PayPal emailed anything.
+- **The card says so.** `buildDeals` marks the deal `unsent` (`invoiceUnsent` reads the `invoices` row's status: `DRAFT` or `SCHEDULED`; a missing status is not a draft). The card moves to Your move with the main button Send it now, an amber "invoice not sent · held" pill and a hint that the buyer has been sent nothing. It never offers a reminder, the pay link or the invoice message while unsent. `payLinkOf` is the one way a card, the Adjust drawer or a reminder reads an invoice's link, and it gives none for an unsent invoice: PayPal can report a link for a draft.
+- **Send it now** is `POST /api/paypal-invoice/send?id=`. It accepts only an invoice an invoiced order here is on (404 otherwise). It reads the invoice from PayPal and sends only one that is still unsent (`sendExistingInvoice`, `sendPlan`), then mirrors it with `mirrorInvoice`; the order of those steps is `sendNow`. It never creates an invoice. If the invoice was already sent from PayPal's own site it is not sent again, and the answer still says sent. A paid, part paid, refunded or cancelled invoice is refused with 409. Once PayPal has taken the send, a failure reading or saving afterwards still answers sent, with a warning to press Check PayPal. On success the browser sends the same message a first-time invoice would: the email with the breakdown, or the copied message for Reddit. That message lists the records the invoice covers (`invoiceRecords`), and sending it restarts the day's wait before a reminder.
+- **Sending the draft from PayPal's own site works too.** Check PayPal (and the automatic check) mirrors the new status and the pay link, and the card goes back to a normal invoiced card. That path sends no shop email; a Reddit buyer's message is then under "Copy invoice message".
+- **A stale read is not a draft.** Once PayPal has accepted a send, a read that still says `DRAFT`, or fails, is saved as `SENT` (`statusAfterSend`).
+- **A missing `invoices` row is not read as a draft.** If the row failed to save when the invoice was made, the card reads as an ordinary invoiced one until Check PayPal (or the automatic check) writes the row with PayPal's status.
+- Cancelling an unsent invoice deletes the draft on PayPal (`cancelInvoice` falls back to delete) and releases the records as usual.
+
 ### Webhook (`/api/paypal-webhook`)
 
 What it does:
@@ -247,6 +260,7 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **Settlement is claimed, not locked.** One conditional status update decides which caller makes the sale. It needs no database function and no migration.
 - **A shop request holds at once, first come first served.** Later buyers can still ask and are told the item is pending.
 - **The bundle deal is a saved amount off the request, not a price change.** The buyer sees the deal total before sending, so the saved request has to match it: the trigger works it out from the same setting, and the order starts with it as its credit so a one-click invoice charges what the buyer was shown.
+- **A draft invoice keeps its hold and is finished, not replaced.** When PayPal fails to send an invoice, the draft still exists there. Releasing the records or invoicing again would leave a stray invoice the seller could later send by mistake, so the same invoice is sent again. "Sent" is what PayPal's send call answered, not whether a link came back: a draft can carry a link the buyer cannot open.
 
 ## Open questions
 

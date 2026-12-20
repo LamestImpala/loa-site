@@ -108,6 +108,7 @@ The flag is `CSP_ENFORCED` in `lib/security-headers.ts`. **Its current value is 
 | `/api/discogs-import` | Turn new Discogs collection copies into draft stock | Job |
 | `/api/delivery-check` | Ask Shippo for carrier status of dropped-off boxes | Job |
 | `/api/paypal-invoice` | Create, read or cancel a PayPal invoice and its order | Admin |
+| `/api/paypal-invoice/send` | Send an invoice PayPal made but did not send; never makes one | Admin |
 | `/api/paypal-tracking` | Pull tracking from PayPal or push it there | Admin |
 | `/api/discogs-release` | Fetch a Discogs release for the add-item form | Admin |
 | `/api/discogs-remove`, `/api/discogs-readd` | Remove a copy from the Discogs collection, or add it back | Admin |

@@ -3,6 +3,7 @@ import { itemName } from "../items.ts";
 import type { Deal } from "./deals.ts";
 import { paymentReceivedText } from "./messages.ts";
 import { HOLD_HOURS, quotedGearShipping } from "./orders.ts";
+import { payLinkOf } from "../invoice-sent.ts";
 import {
   offerText,
   paidDmText,
@@ -81,13 +82,28 @@ export function invoiceMessage(deal: Deal, payUrl: string | null, invoiced = tru
   });
 }
 
+// The records an existing invoice covers, out of those on its order: the
+// ones stamped with it or listed on its row. An order can still hold a
+// record that was taken off the deal before invoicing, and the message
+// that goes with the invoice must not list it. With nothing to go on,
+// every record on the order counts.
+export function invoiceRecords(
+  recs: DbRecord[],
+  invoiceId: string,
+  listed: number[] | null | undefined
+): DbRecord[] {
+  const onRow = new Set(listed ?? []);
+  const mine = recs.filter((r) => r.paypal_invoice_id === invoiceId || onRow.has(r.id));
+  return mine.length > 0 ? mine : recs;
+}
+
 export function reminderMessage(deal: Deal): string {
   const t = dealTerms(deal);
   return reminderText({
     buyer: t.buyer,
     email: deal.channel === "email" ? deal.email : null,
     total: dealTotal(deal),
-    payUrl: deal.open?.invoice?.recipient_view_url ?? null,
+    payUrl: payLinkOf(deal.open?.invoice),
     count: t.recs.length,
   });
 }

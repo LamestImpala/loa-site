@@ -3,6 +3,12 @@
 import type { DbRecord, Invoice, OrderRequest, RequestChannel, ShopMessage } from "@/lib/supabase";
 import { quoteTotals, salePrice, saleReplyText } from "@/lib/admin/sales";
 import { replySubject, requestReplySubject } from "@/lib/admin/messages";
+import {
+  draftNotice,
+  invoiceOutcome,
+  invoiceWentOut,
+  sendAgainFailedNotice,
+} from "@/lib/invoice-sent";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 
@@ -11,6 +17,12 @@ import { useAdmin } from "../_shell/admin-provider";
 // as their request, with the breakdown and the pay link. A Reddit buyer
 // can't be written to from here, so their message is copied, ready to
 // paste. A card's main button and the Adjust drawer both call this.
+//
+// PayPal can make the invoice and then fail to send it. That leaves a
+// draft: the records are held and the order is invoiced, but nothing goes
+// to the buyer and the seller gets one notice saying so. The card's "Send
+// it now" calls this again with `draftId`, which sends that same invoice
+// (never a second one) and then the message as usual.
 
 export type InvoiceJob = {
   recs: DbRecord[];
@@ -26,6 +38,9 @@ export type InvoiceJob = {
   latestIn?: ShopMessage | null;
   to?: string | null; // where the email goes; else payEmail
   photos?: PhotoAttachment[];
+  // An invoice PayPal made but did not send: finish that one instead of
+  // making a new invoice.
+  draftId?: string | null;
 };
 
 export type SentInvoice = {
@@ -59,12 +74,17 @@ export function useInvoice() {
     const creditNote = (job.creditNote ?? "").trim();
     const gearShipping = job.gearShipping ?? 0;
     const payEmail = job.payEmail?.trim() || null;
+    const draftId = job.draftId?.trim() || null;
+    const who = job.channel === "email" ? buyer || payEmail || "the buyer" : `u/${buyer}`;
 
     let body: {
       error?: string;
       invoiceId?: string;
       soldIds?: number[];
       recipientViewUrl?: string | null;
+      status?: string | null;
+      sent?: boolean;
+      sendError?: string;
       warning?: string;
       invoiceStamped?: boolean;
       holdUntil?: string | null;
@@ -72,24 +92,33 @@ export function useInvoice() {
       placed?: Parameters<typeof applyPlacedOrder>[0] | null;
     };
     try {
-      const res = await fetch("/api/paypal-invoice", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${await getAccessToken()}`,
-        },
-        body: JSON.stringify({
-          ids: targets.map((r) => r.id),
-          buyer,
-          email: payEmail ?? undefined,
-          channel: job.channel,
-          prices: Object.fromEntries(targets.map((r) => [r.id, price(r)])),
-          credit,
-          creditNote,
-          gearShipping,
-        }),
-      });
+      const res = draftId
+        ? await fetch(`/api/paypal-invoice/send?id=${encodeURIComponent(draftId)}`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${await getAccessToken()}` },
+          })
+        : await fetch("/api/paypal-invoice", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${await getAccessToken()}`,
+            },
+            body: JSON.stringify({
+              ids: targets.map((r) => r.id),
+              buyer,
+              email: payEmail ?? undefined,
+              channel: job.channel,
+              prices: Object.fromEntries(targets.map((r) => [r.id, price(r)])),
+              credit,
+              creditNote,
+              gearShipping,
+            }),
+          });
       body = await res.json().catch(() => ({}));
+      if (draftId && (!res.ok || !body.invoiceId)) {
+        pushToast("error", sendAgainFailedNotice({ who, detail: body.error }));
+        return null;
+      }
       if (res.status === 409 && !body.invoiceId) {
         pushToast("error", "Some of these have already sold. Refreshing the records.");
         await loadData();
@@ -100,15 +129,23 @@ export function useInvoice() {
         return null;
       }
     } catch {
-      pushToast("error", "The invoice didn't go through: couldn't reach the server.");
+      pushToast(
+        "error",
+        draftId
+          ? sendAgainFailedNotice({ who, detail: "Couldn't reach the server." })
+          : "The invoice didn't go through: couldn't reach the server."
+      );
       return null;
     }
 
     const invoiceId = body.invoiceId;
-    const payUrl = body.recipientViewUrl?.trim() || null;
+    // Made is not sent: a draft has no pay link to hand anyone.
+    const sent = invoiceWentOut(body);
+    const payUrl = sent ? body.recipientViewUrl?.trim() || null : null;
     // The route stamped the invoice and an until-paid hold on the records:
-    // mirror it, but only when the stamp landed.
-    if (body.invoiceStamped !== false) {
+    // mirror it, but only when the stamp landed. Finishing a draft stamps
+    // nothing new.
+    if (!draftId && body.invoiceStamped !== false) {
       const invoicedIds = new Set(targets.map((r) => r.id));
       setRecords((prev) =>
         prev.map((r) => {
@@ -153,7 +190,7 @@ export function useInvoice() {
       buyer,
       email: to,
       payUrl,
-      invoiced: true,
+      invoiced: sent,
       lines: totals.lines,
       subtotal: totals.subtotal,
       credit: totals.credit,
@@ -166,7 +203,11 @@ export function useInvoice() {
 
     let emailed: string | null = null;
     let dm: string | null = null;
-    if (to) {
+    if (invoiceOutcome({ sent, to, payUrl }) === "draft") {
+      // Nothing goes to the buyer, by email or copied: PayPal has not
+      // sent them the invoice. The card offers to send it.
+      pushToast("error", draftNotice({ who, detail: body.sendError }));
+    } else if (to) {
       const photos = job.photos ?? [];
       const ok = await sendShopEmail({
         to,

@@ -198,6 +198,61 @@ test("a fresh invoice waits on the buyer; a day of silence makes it yours again"
   assert.deepEqual([old.move, old.next, old.stale], ["you", "remind", true]);
 });
 
+test("an invoice PayPal never sent is yours to send, never the buyer's to pay", () => {
+  const draft = (age: number, over: World = {}) =>
+    invoiced(age, {
+      invoices: [invoice({ paypal_invoice_id: "INV-A", status: "DRAFT", created_at: iso(NOW - age) })],
+      ...over,
+    });
+  // Fresh: a sent invoice would wait on the buyer; a draft is your move.
+  const [fresh] = deals(draft(HOUR));
+  assert.deepEqual(
+    [fresh.stage, fresh.unsent, fresh.move, fresh.next],
+    ["invoiced", true, "you", "send"]
+  );
+  // The records stay on the card and held: the order is still invoiced.
+  assert.deepEqual(fresh.sellable.map((r) => r.id), [501]);
+  assert.equal(fresh.open?.order.status, "invoiced");
+  // Old: never a reminder about an invoice the buyer was not sent.
+  const [old] = deals(draft(2 * DAY));
+  assert.deepEqual([old.move, old.next], ["you", "send"]);
+  // The buyer's unread mail still comes first, and the card still knows.
+  const [wrote] = deals(draft(HOUR, { messages: [mail({ request_id: 1 })] }));
+  assert.deepEqual([wrote.next, wrote.unsent], ["reply", true]);
+  // A sent invoice, and one whose row or status is missing, are not drafts.
+  assert.equal(deals(invoiced(HOUR))[0].unsent, false);
+  assert.equal(deals(invoiced(HOUR, { invoices: [] }))[0].unsent, false);
+  const [bare] = deals(
+    invoiced(HOUR, {
+      invoices: [invoice({ paypal_invoice_id: "INV-A", status: null, created_at: iso(NOW - HOUR) })],
+    })
+  );
+  assert.deepEqual([bare.unsent, bare.next], [false, "none"]);
+});
+
+test("an unsent invoice on an order with no request is yours to send too, and sorts above invoicing", () => {
+  const all = deals({
+    records: [
+      rec({ id: 501, order_id: 71, hold_buyer: "Amy Adams", hold_until: iso(NOW + DAY) }),
+      rec({ id: 503, order_id: 73, hold_buyer: "dee", hold_until: "9999-12-31T00:00:00.000Z", paypal_invoice_id: "INV-D" }),
+    ],
+    orders: [
+      order({ id: 71, status: "held", request_id: 1, buyer_username: "Amy Adams", buyer_email: "amy@example.com", created_at: iso(NOW - HOUR) }),
+      order({ id: 73, status: "invoiced", paypal_invoice_id: "INV-D", buyer_username: "dee", created_at: iso(NOW - HOUR) }),
+    ],
+    invoices: [invoice({ paypal_invoice_id: "INV-D", status: "DRAFT", created_at: iso(NOW - HOUR) })],
+    requests: [request({ record_ids: [501] })],
+  });
+  assert.deepEqual(
+    all.map((d) => [d.key, d.move, d.next, d.unsent]),
+    [
+      ["order-73", "you", "send", true],
+      ["request-1", "you", "invoice", false],
+    ]
+  );
+  assert.equal(yourMoveCount(all), 2);
+});
+
 test("a reminder restarts the clock, by email or pasted into a chat", () => {
   const nudge = reply({ request_id: 1, received_at: iso(NOW - HOUR) });
   const [emailed] = deals(invoiced(2 * DAY, { sent: [nudge] }));
