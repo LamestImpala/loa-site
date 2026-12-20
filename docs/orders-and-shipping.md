@@ -2,7 +2,7 @@
 
 How a sale is stored and moved from request to delivery: the order model, PayPal, shipping prices, the ship day runbook, labels, delivery tracking and review requests.
 
-Last checked against the code: 2026-12-18 (branch claude/paypal-address)
+Last checked against the code: 2026-12-20 (branch claude/payment-settlement)
 
 Screens are described in `docs/admin.md`. The request form and mail are in `docs/email.md`. Local development writes to the production database: check the write paths below with unit tests, not by clicking.
 
@@ -31,6 +31,14 @@ Every sale path goes through **`placeOrder`** in `lib/admin/orders-db.ts` before
 `placeOrder` continues the one open order the records already share when the buyer matches (a blank buyer defers to the order's). Otherwise it starts a new order and moves the records to it. A held order left empty is cancelled; an invoiced one is kept, because its PayPal invoice is still payable. A shop request always gets a new order of its own.
 
 `markSold` places the order as paid first, then writes each record (`soldPatch` in `lib/admin/sales.ts`), then closes the requests the sale finished. If the order cannot be placed, nothing is sold. New sale features should read and write the order. Do not re-derive a sale from buyer names.
+
+An invoiced order covers exactly the records on its invoice. A record the seller took off the deal in Adjust is still in the held order, so the invoice route places the order with `only`: the order's other unsold records leave it and go back on the shop (hold and agreed price cleared). A record already on a PayPal invoice is not touched.
+
+`settlePaidInvoice` turns a paid invoice into a sale:
+
+- **It sells only the records on the invoice:** those stamped with its id, plus those its `invoices` row lists (the stamp is a separate write that can fail). Only when nothing describes the invoice (no list on its row and no record anywhere stamped with it) does every unsold record in the order count, and even then not one stamped with another invoice.
+- **One caller settles.** The webhook and the PayPal check can arrive together. The order is claimed with one conditional update (`invoiced` or `held` to `paid`); the caller that loses does nothing. The sale then lands in that order by id (`into`), so a second order is never started. If the order write fails after the claim, the claim is handed back and nothing is sold. A caller that arrives after the claim but before the records are written sees a paid order with unsold records and finishes it as a retry would; the writes are the same, so the sale still lands once in one order.
+- **A sale that stopped partway is finished by the next call,** which also closes the requests the first attempt left open.
 
 Sold records with no `order_id` (sales from before the orders table) fall back to grouping by buyer name in `groupOrders`. That is the only place buyer names group anything.
 
@@ -79,9 +87,10 @@ Credentials exist only on the server. Env var names: `PAYPAL_CLIENT_ID`, `PAYPAL
 
 ### Invoices (`/api/paypal-invoice`, admin only)
 
-- **POST** creates and sends one invoice for a set of records, places the order as invoiced, stamps `paypal_invoice_id` and the until-paid hold on the records, and saves an `invoices` row with the pay link. It refuses sold records and records already on a live invoice: one live invoice per sale.
+- **POST** creates and sends one invoice for a set of records, places the order as invoiced, stamps `paypal_invoice_id` and the until-paid hold on the records (one write for all of them, so an invoice is never on only some of its records), and saves an `invoices` row with the pay link. It refuses sold records and records already on a live invoice: one live invoice per sale.
 - **GET `?id=`** ("Check PayPal") reads the invoice from PayPal, mirrors it (`mirrorInvoice` in `lib/admin/invoices-db.ts`), settles a paid one (`settlePaidInvoice`) and sends the thank-you email.
-- **DELETE `?id=`** cancels the invoice on PayPal, cancels its order and releases the records. It refuses a paid or refunded invoice.
+- **DELETE `?id=`** cancels the invoice on PayPal, cancels its order and releases the records. It refuses a paid, part paid or refunded invoice.
+- **Part payment (`PARTIALLY_PAID`) is not paid.** The records stay held and unsold until the balance arrives, and the invoice cannot be cancelled from the admin while it carries a payment. The invoices do not offer part payment, so this only follows a payment recorded by hand in PayPal. A part refund (`PARTIALLY_REFUNDED`) still counts as paid.
 - An invoice cannot be edited. "Change the deal" on a Sell card cancels it and opens the deal in Adjust for a fresh one.
 - **Where it ships.** The shop asks for no postal address. An order ships to the address on the buyer's PayPal payment and to no other, and the buyer is told so before paying. One sentence, `SHIP_TO_RULE` in `lib/items.ts`, is printed in the buy sheet's "What happens next" (`shop-ui.tsx`), the buyer's confirmation email (`buyerConfirmationEmail`), the message that goes with the invoice (`saleReplyText` in `lib/admin/sales.ts`) and the payment terms (`SELLER_INFO.payment`: the buying terms, every item page and the Reddit posts). The invoice's own terms open with the same rule about "this payment" (`SHIP_TO_RULE_ON_INVOICE`, `invoiceTerms()` in `lib/paypal.ts`). Change the wording there, not at each use.
 - The admin runs the check by itself when it loads, at most every 15 minutes (`app/admin/_shell/paypal-check.tsx`).
@@ -92,8 +101,8 @@ Credentials exist only on the server. Env var names: `PAYPAL_CLIENT_ID`, `PAYPAL
 What it does:
 
 1. Checks the delivery with PayPal's own signature verification. Nothing in the event body is trusted.
-2. Ignores everything except invoicing events, and invoices the admin did not create.
-3. Reads the invoice fresh from PayPal, then runs the same mirror and settle as the PayPal check. Both are safe to repeat, so retries cannot double a sale.
+2. Ignores everything except invoicing events, and invoices the admin did not create (`isOurInvoice`). If that lookup fails it answers 500, so PayPal delivers again; a failed lookup is never read as "not ours".
+3. Reads the invoice fresh from PayPal, then runs the same mirror and settle as the PayPal check. Both are safe to repeat and to run at the same time, so retries and the admin's own check cannot double a sale.
 4. After a payment settles, emails the admin account that the invoice was paid and sends an email buyer the thank-you (`docs/email.md`).
 
 What it does not do: it does not fetch the PayPal fee, it does not close refunds (Sync does), and it does not create or read tracking. Answers other than 2xx make PayPal deliver again.
@@ -234,6 +243,8 @@ Schema: `supabase/migrations/20261127_shipment_delivery.sql`. Rules with tests: 
 - **The review ask is timed from delivery,** so records have had time to be played, with a drop-off fallback.
 - **No review ask while a box is coming back or has a delivery problem.** The drop-off fallback exists because tracking often never says delivered, but it also fired for a box the carrier had returned, with an email saying the records should have landed. The carrier's word that a box is not arriving outranks the fallback.
 - **The ship-to rule is stated wherever payment is described.** The address is chosen on PayPal's page, not on the shop, so the rule is repeated at each step up to it and leads the invoice terms, the last thing read before paying.
+- **A payment sells what the invoice lists, not what the order holds.** An order can hold a record the buyer dropped before the invoice went out; selling by order membership marked it sold unpaid.
+- **Settlement is claimed, not locked.** One conditional status update decides which caller makes the sale. It needs no database function and no migration.
 - **A shop request holds at once, first come first served.** Later buyers can still ask and are told the item is pending.
 - **The bundle deal is a saved amount off the request, not a price change.** The buyer sees the deal total before sending, so the saved request has to match it: the trigger works it out from the same setting, and the order starts with it as its credit so a one-click invoice charges what the buyer was shown.
 

@@ -11,6 +11,25 @@ import { INVOICE_HOLD_UNTIL } from "./records.ts";
 
 export type InvoicePayment = Awaited<ReturnType<typeof getInvoicePayment>>;
 
+// Whether an invoice is one the admin sent: it has an invoices row or an
+// order. Throws when either lookup fails. "Couldn't ask" must never read
+// as "not ours": the webhook answers PayPal 200 for an invoice that isn't
+// ours, and PayPal does not deliver that payment again.
+export async function isOurInvoice(supabase: SupabaseClient, id: string): Promise<boolean> {
+  const [row, order] = await Promise.all([
+    supabase
+      .from("invoices")
+      .select("paypal_invoice_id")
+      .eq("paypal_invoice_id", id)
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("orders").select("id").eq("paypal_invoice_id", id).limit(1).maybeSingle(),
+  ]);
+  const failed = row.error ?? order.error;
+  if (failed) throw new Error(`Couldn't look up invoice ${id}: ${failed.message}`);
+  return !!row.data || !!order.data;
+}
+
 export async function mirrorInvoice(
   supabase: SupabaseClient,
   id: string,

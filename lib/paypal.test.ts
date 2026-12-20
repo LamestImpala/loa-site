@@ -2,6 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PAID_STATUSES,
+  PART_PAID_STATUS,
+  REFUNDED_STATUSES,
   invoiceIdFromEvent,
   invoiceTerms,
   refundFromInvoice,
@@ -215,4 +218,13 @@ test("invoice terms open with where it ships, whatever is on the invoice", () =>
     assert.doesNotMatch(terms, /—/);
   }
   assert.match(invoiceTerms([{ kind: "record" }]), /Goldmine standard/);
+});
+
+test("a part payment is neither paid nor refunded", () => {
+  assert.equal(PART_PAID_STATUS, "PARTIALLY_PAID");
+  assert.equal(PAID_STATUSES.has(PART_PAID_STATUS), false);
+  assert.equal(REFUNDED_STATUSES.has(PART_PAID_STATUS), false);
+  assert.equal(PAID_STATUSES.has("PAID"), true);
+  assert.equal(PAID_STATUSES.has("MARKED_AS_PAID"), true);
+  assert.equal(PAID_STATUSES.has("PARTIALLY_REFUNDED"), true);
 });

@@ -19,6 +19,7 @@ import {
   getInvoicePayment,
   invoiceTerms,
   PAID_STATUSES,
+  PART_PAID_STATUS,
   REFUNDED_STATUSES,
   paypalConfigured,
 } from "@/lib/paypal";
@@ -42,8 +43,9 @@ import {
 //   GET    ?id=INV2-…              — read the invoice's status from PayPal
 //     and mirror it (status, payment link, paid_at) onto the row. While
 //     it's still payable, its unsold records are (re)held until resolved;
-//     once paid, its order's records are sold (settlePaidInvoice — the
-//     same write the /api/paypal-webhook makes).
+//     once paid, the records on it are sold (settlePaidInvoice — the
+//     same write the /api/paypal-webhook makes). A part payment is not
+//     paid: the hold stays and nothing is sold.
 //   DELETE ?id=INV2-…              — cancel the invoice on PayPal, cancel
 //     its order, and release the records (stamp + hold + order cleared).
 
@@ -248,7 +250,10 @@ export async function POST(req: NextRequest) {
         .in("status", ["new", "loaded"])
         .order("created_at", { ascending: false })
         .limit(50);
+      // `only`: a record taken off the deal before invoicing leaves the
+      // order here, so paying this invoice can't sell it.
       placed = await placeOrder(supabase, recs, buyer, "invoiced", {
+        only: true,
         requests: (openRequests ?? []) as OrderRequest[],
         extra: {
           paypal_invoice_id: result.invoiceId,
@@ -266,23 +271,38 @@ export async function POST(req: NextRequest) {
     // invoice is cancelled, and keep
     // the negotiated price on each (so the sale lands at what was
     // invoiced). Non-fatal: the invoice already exists.
-    const stamps = await Promise.all(
-      lines.map(({ r, sale, negotiated }) =>
-        supabase
-          .from("records")
-          .update({
-            paypal_invoice_id: result.invoiceId,
-            hold_buyer: buyer,
-            hold_until: holdUntil,
-            negotiated_price: negotiated ? sale : null,
-            updated_at: now,
-          })
-          .eq("id", r.id)
-      )
-    );
-    const stampError = stamps.find((s) => s.error)?.error ?? null;
+    // The stamp and the hold go on in one write, so the invoice is on all
+    // of its records or none: a paid invoice sells the records stamped
+    // with it (settlePaidInvoice), and half a stamp would read as half an
+    // invoice. The agreed prices follow, one write per record that has one.
+    const { error: stampError } = await supabase
+      .from("records")
+      .update({
+        paypal_invoice_id: result.invoiceId,
+        hold_buyer: buyer,
+        hold_until: holdUntil,
+        negotiated_price: null,
+        updated_at: now,
+      })
+      .in("id", ids);
     if (stampError) {
       console.error("paypal-invoice: failed to stamp invoice id:", stampError.message);
+    }
+    const priced = stampError
+      ? []
+      : await Promise.all(
+          lines
+            .filter((l) => l.negotiated)
+            .map(({ r, sale }) =>
+              supabase
+                .from("records")
+                .update({ negotiated_price: sale, updated_at: now })
+                .eq("id", r.id)
+            )
+        );
+    const priceError = priced.find((p) => p.error)?.error ?? null;
+    if (priceError) {
+      console.error("paypal-invoice: failed to save an agreed price:", priceError.message);
     }
     // The pending-order row: this is what the Sell page's card
     // shows, payment link included.
@@ -308,6 +328,9 @@ export async function POST(req: NextRequest) {
         result.warning,
         stampError
           ? "Couldn't save the invoice id on the records — link it by hand on the order's card (Ship → Orders)."
+          : null,
+        priceError
+          ? "Couldn't save an agreed price on a record. The buyer's invoice is right, but the sale may be recorded at the listed price: check the prices on the order's card."
           : null,
         orderError
           ? `Couldn't save the order (${orderError}). The invoice is out, but it won't show on the Sell page.`
@@ -409,6 +432,16 @@ export async function DELETE(req: NextRequest) {
     if (PAID_STATUSES.has(payment.status)) {
       return NextResponse.json(
         { error: `Invoice is ${payment.status} — it can't be cancelled.` },
+        { status: 409 }
+      );
+    }
+    // Money has come in on it: cancelling would strand that payment.
+    if (payment.status === PART_PAID_STATUS) {
+      return NextResponse.json(
+        {
+          error:
+            "Invoice has a part payment on it, so it can't be cancelled here. Refund it in PayPal first, or wait for the rest.",
+        },
         { status: 409 }
       );
     }
