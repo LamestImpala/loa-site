@@ -15,6 +15,7 @@ import type { Invoice, Order } from "@/lib/supabase";
 import { openOrders, type OpenOrder } from "@/lib/admin/orders";
 import { INVOICE_HOLD_UNTIL } from "@/lib/admin/records";
 import { buyerLabel } from "@/lib/admin/buyers";
+import { invoiceUnsent, unpaidCheckNotice } from "@/lib/invoice-sent";
 import { useAdmin } from "./admin-provider";
 
 // Asking PayPal where an invoice stands. It lives in the shell, not on the
@@ -27,7 +28,8 @@ import { useAdmin } from "./admin-provider";
 const CHECKED_AT_KEY = "admin-paypal-checked-at";
 const AUTO_CHECK_MINUTES = 15;
 
-type CheckResult = "paid" | "unpaid" | "error";
+// "unsent": PayPal still has the invoice as a draft the buyer was never sent.
+type CheckResult = "paid" | "unpaid" | "unsent" | "error";
 
 type PaypalCheck = {
   // One order, with a toast saying how it went.
@@ -159,14 +161,15 @@ export function PaypalCheckProvider({ children }: { children: ReactNode }) {
         } else if (!quiet) {
           pushToast(
             "info",
-            `Invoice ${id}: not paid yet (${body.status}).${
-              body.recipientViewUrl && !o.invoice?.recipient_view_url
-                ? " Payment link saved."
-                : ""
-            }`
+            unpaidCheckNotice({
+              id,
+              status: body.status,
+              wasUnsent: invoiceUnsent(o.invoice?.status),
+              linkSaved: !!body.recipientViewUrl && !o.invoice?.recipient_view_url,
+            })
           );
         }
-        return "unpaid";
+        return invoiceUnsent(body.status) ? "unsent" : "unpaid";
       } catch (e) {
         const message = e instanceof Error ? e.message : "PayPal check failed";
         if (quiet) onError?.(message);
@@ -200,6 +203,7 @@ export function PaypalCheckProvider({ children }: { children: ReactNode }) {
       setCheckingAll(true);
       let paid = 0;
       let failed = 0;
+      let unsent = 0;
       let firstError = "";
       try {
         for (const o of targets) {
@@ -208,6 +212,7 @@ export function PaypalCheckProvider({ children }: { children: ReactNode }) {
           });
           if (result === "paid") paid++;
           else if (result === "error") failed++;
+          else if (result === "unsent") unsent++;
         }
       } finally {
         busy.current = false;
@@ -225,10 +230,11 @@ export function PaypalCheckProvider({ children }: { children: ReactNode }) {
       }
       // Paid ones were sold on the server; one reload shows them all.
       if (paid > 0) await loadData();
-      const unpaid = targets.length - paid - failed;
+      const unpaid = targets.length - paid - failed - unsent;
       const parts = [
         paid > 0 ? `${paid} paid — on the pick list now` : "",
         unpaid > 0 ? `${unpaid} still unpaid` : "",
+        unsent > 0 ? `${unsent} made but not sent` : "",
         failed > 0 ? `${failed} couldn't be checked` : "",
       ].filter(Boolean);
       if (auto && paid === 0 && failed === 0) return;

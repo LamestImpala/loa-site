@@ -178,3 +178,58 @@ export function unsentHint(a: { who: string; count: number; byEmail: boolean }):
     "Or send the draft from PayPal's own site and press Check PayPal. Do not make a second invoice."
   );
 }
+
+// What the invoice route adds to its answer when a save after the invoice
+// failed. The invoice already exists on PayPal either way, so each line
+// says what to do about it, and none calls a draft "out" or points at a
+// pay link the buyer cannot open.
+export function saveWarnings(a: {
+  sent: boolean;
+  stampFailed?: boolean; // the invoice id and hold did not land on the records
+  priceFailed?: boolean; // an agreed price did not land on a record
+  orderError?: string | null; // the order was not saved
+  rowFailed?: boolean; // the invoices row was not saved
+}): string[] {
+  const out: string[] = [];
+  if (a.stampFailed) {
+    out.push(
+      "Couldn't save the invoice id on the records. Link it by hand on the order's card (Ship → Orders)."
+    );
+  }
+  if (a.priceFailed) {
+    out.push(
+      `Couldn't save an agreed price on a record. ${a.sent ? "The buyer's invoice" : "The invoice"} is right, but the sale may be recorded at the listed price: check the prices on the order's card.`
+    );
+  }
+  if (a.orderError) {
+    out.push(
+      a.sent
+        ? `Couldn't save the order (${a.orderError}). The invoice is out, but it won't show on the Sell page.`
+        : `Couldn't save the order (${a.orderError}). The unsent invoice is in PayPal, but it won't show on the Sell page: send it or delete it on PayPal's own site.`
+    );
+  }
+  if (a.rowFailed) {
+    out.push(
+      a.sent
+        ? "Couldn't save the pending order. Copy the payment link now; it won't show on the Sell page."
+        : "Couldn't save the invoice here, so its card won't say it is unsent. Press Check PayPal on the card to put that right."
+    );
+  }
+  return out;
+}
+
+// What Check PayPal says about one invoice that is not paid: still an
+// unsent draft, sent since the last look, or simply unpaid.
+export function unpaidCheckNotice(a: {
+  id: string;
+  status: string | null | undefined; // what PayPal says now
+  wasUnsent: boolean; // what the row said before this check
+  linkSaved: boolean; // this check stored the pay link for the first time
+}): string {
+  if (invoiceUnsent(a.status)) {
+    return `Invoice ${a.id} is made but not sent: PayPal still has it as a draft, so the buyer has not been sent it. Press Send it now on its card.`;
+  }
+  const link = a.linkSaved ? " Payment link saved." : "";
+  if (a.wasUnsent) return `Invoice ${a.id} has been sent now. Not paid yet.${link}`;
+  return `Invoice ${a.id}: not paid yet (${a.status ?? "UNKNOWN"}).${link}`;
+}

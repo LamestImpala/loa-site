@@ -7,10 +7,12 @@ import {
   invoiceUnsent,
   invoiceWentOut,
   payLinkOf,
+  saveWarnings,
   sendAgainFailedNotice,
   sendNow,
   sendPlan,
   statusAfterSend,
+  unpaidCheckNotice,
   unsentHint,
 } from "./invoice-sent.ts";
 
@@ -222,4 +224,60 @@ test("send it now: PayPal refusing the send is an error, and nothing is saved", 
   const w = world({ send: new Error("PayPal would not send it (422)") });
   await assert.rejects(sendNow("INV2-ABCD", w.deps), /would not send it/);
   assert.deepEqual(w.steps, ["send"]);
+});
+
+test("save warnings: a sent invoice is out, a draft never is", () => {
+  const all = { stampFailed: true, priceFailed: true, orderError: "boom", rowFailed: true };
+  const sent = saveWarnings({ sent: true, ...all });
+  assert.equal(sent.length, 4);
+  assert.match(sent[0], /Link it by hand on the order's card/);
+  assert.match(sent[1], /The buyer's invoice is right/);
+  assert.match(sent[2], /Couldn't save the order \(boom\)\. The invoice is out/);
+  assert.match(sent[3], /Copy the payment link now/);
+
+  const draft = saveWarnings({ sent: false, ...all });
+  assert.equal(draft.length, 4);
+  assert.match(draft[2], /The unsent invoice is in PayPal/);
+  assert.match(draft[2], /send it or delete it on PayPal's own site/);
+  assert.match(draft[3], /its card won't say it is unsent\. Press Check PayPal/);
+  // Nothing about a draft reads as sent or offers a link to copy.
+  assert.doesNotMatch(draft.join(" "), /is out|payment link|buyer's invoice/i);
+
+  // Only what failed is mentioned, in a fixed order.
+  assert.deepEqual(saveWarnings({ sent: true }), []);
+  assert.deepEqual(saveWarnings({ sent: false, orderError: null, rowFailed: false }), []);
+  assert.equal(saveWarnings({ sent: false, rowFailed: true }).length, 1);
+  for (const line of [...sent, ...draft]) assert.doesNotMatch(line, /—/);
+});
+
+test("check paypal: a draft is called unsent, and a newly sent one is said to be sent", () => {
+  const draft = unpaidCheckNotice({ id: "INV2-A", status: "DRAFT", wasUnsent: true, linkSaved: true });
+  assert.match(draft, /Invoice INV2-A is made but not sent/);
+  assert.match(draft, /the buyer has not been sent it/);
+  assert.match(draft, /Send it now/);
+  // A draft's link is not announced, even when the check stored one.
+  assert.doesNotMatch(draft, /link saved|not paid yet/i);
+  // First seen as a draft on this check too.
+  assert.match(
+    unpaidCheckNotice({ id: "INV2-A", status: "DRAFT", wasUnsent: false, linkSaved: false }),
+    /made but not sent/
+  );
+
+  assert.equal(
+    unpaidCheckNotice({ id: "INV2-A", status: "SENT", wasUnsent: true, linkSaved: true }),
+    "Invoice INV2-A has been sent now. Not paid yet. Payment link saved."
+  );
+  assert.equal(
+    unpaidCheckNotice({ id: "INV2-A", status: "SENT", wasUnsent: true, linkSaved: false }),
+    "Invoice INV2-A has been sent now. Not paid yet."
+  );
+  // An ordinary unpaid invoice reads as it did before.
+  assert.equal(
+    unpaidCheckNotice({ id: "INV2-A", status: "SENT", wasUnsent: false, linkSaved: false }),
+    "Invoice INV2-A: not paid yet (SENT)."
+  );
+  assert.equal(
+    unpaidCheckNotice({ id: "INV2-A", status: "UNPAID", wasUnsent: false, linkSaved: true }),
+    "Invoice INV2-A: not paid yet (UNPAID). Payment link saved."
+  );
 });
