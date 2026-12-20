@@ -36,8 +36,8 @@ An invoiced order covers exactly the records on its invoice. A record the seller
 
 `settlePaidInvoice` turns a paid invoice into a sale:
 
-- **It sells only the records on the invoice:** those stamped with its id, plus those its `invoices` row lists (the stamp is a separate write that can fail). Only when neither says anything about the invoice does every unsold record in the order count.
-- **One caller settles.** The webhook and the PayPal check can arrive together. The order is claimed with one conditional update (`invoiced` or `held` to `paid`); the caller that loses does nothing. The sale then lands in that order by id (`into`), so a second order is never started. If the order write fails after the claim, the claim is handed back and nothing is sold.
+- **It sells only the records on the invoice:** those stamped with its id, plus those its `invoices` row lists (the stamp is a separate write that can fail). Only when nothing describes the invoice (no list on its row and no record anywhere stamped with it) does every unsold record in the order count, and even then not one stamped with another invoice.
+- **One caller settles.** The webhook and the PayPal check can arrive together. The order is claimed with one conditional update (`invoiced` or `held` to `paid`); the caller that loses does nothing. The sale then lands in that order by id (`into`), so a second order is never started. If the order write fails after the claim, the claim is handed back and nothing is sold. A caller that arrives after the claim but before the records are written sees a paid order with unsold records and finishes it as a retry would; the writes are the same, so the sale still lands once in one order.
 - **A sale that stopped partway is finished by the next call,** which also closes the requests the first attempt left open.
 
 Sold records with no `order_id` (sales from before the orders table) fall back to grouping by buyer name in `groupOrders`. That is the only place buyer names group anything.
@@ -87,7 +87,7 @@ Credentials exist only on the server. Env var names: `PAYPAL_CLIENT_ID`, `PAYPAL
 
 ### Invoices (`/api/paypal-invoice`, admin only)
 
-- **POST** creates and sends one invoice for a set of records, places the order as invoiced, stamps `paypal_invoice_id` and the until-paid hold on the records, and saves an `invoices` row with the pay link. It refuses sold records and records already on a live invoice: one live invoice per sale.
+- **POST** creates and sends one invoice for a set of records, places the order as invoiced, stamps `paypal_invoice_id` and the until-paid hold on the records (one write for all of them, so an invoice is never on only some of its records), and saves an `invoices` row with the pay link. It refuses sold records and records already on a live invoice: one live invoice per sale.
 - **GET `?id=`** ("Check PayPal") reads the invoice from PayPal, mirrors it (`mirrorInvoice` in `lib/admin/invoices-db.ts`), settles a paid one (`settlePaidInvoice`) and sends the thank-you email.
 - **DELETE `?id=`** cancels the invoice on PayPal, cancels its order and releases the records. It refuses a paid, part paid or refunded invoice.
 - **Part payment (`PARTIALLY_PAID`) is not paid.** The records stay held and unsold until the balance arrives, and the invoice cannot be cancelled from the admin while it carries a payment. The invoices do not offer part payment, so this only follows a payment recorded by hand in PayPal. A part refund (`PARTIALLY_REFUNDED`) still counts as paid.

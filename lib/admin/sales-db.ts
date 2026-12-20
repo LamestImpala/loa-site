@@ -193,7 +193,7 @@ export async function settlePaidInvoice(
   const order = orderRow as Order | null;
   if (!order) return { kind: "none" };
 
-  const targets = await invoiceRecords(supabase, invoiceId, order.id);
+  const { targets, soldIds: soldBefore } = await invoiceRecords(supabase, invoiceId, order.id);
   if (order.status === "paid") {
     // Settled before. Unsold records still on it are a sale that stopped
     // partway (a failed write): finish them in the same order, and close
@@ -206,8 +206,10 @@ export async function settlePaidInvoice(
       order.id
     );
     if (!failure) {
+      // Count what the first attempt sold too: a request for only those
+      // records was left open with them.
       const { requests, byId } = await openRequests(supabase, targets);
-      await closeFinished(supabase, requests, soldIds, byId);
+      await closeFinished(supabase, requests, [...soldBefore, ...soldIds], byId);
     }
     return { kind: "sold", orderId: order.id, soldIds, failure };
   }
@@ -240,13 +242,7 @@ export async function settlePaidInvoice(
       only: true,
     });
   } catch (e) {
-    // The order could not be written, so nothing sold: hand the claim
-    // back and let the next check try again.
-    await supabase
-      .from("orders")
-      .update({ status: openStatus, updated_at: new Date().toISOString() })
-      .eq("id", order.id)
-      .eq("status", "paid");
+    await handBack(supabase, order.id, openStatus, targets);
     throw e;
   }
   return {
@@ -257,31 +253,76 @@ export async function settlePaidInvoice(
   };
 }
 
-// The unsold records in an order that a PayPal invoice covers: the ones
-// stamped with its id, and the ones its `invoices` row lists (the stamp is
-// a separate write that can fail). Only when neither says anything about
-// the invoice, for any record in the order sold or not, does every unsold
-// record count, as it did before the invoice kept a list.
+// The order could not be written, so this caller sold nothing: reopen it
+// for the next check. Unless a later caller found it paid and finished the
+// sale in the meantime, in which case paid is right and it stays.
+async function handBack(
+  supabase: SupabaseClient,
+  orderId: number,
+  openStatus: Order["status"],
+  targets: DbRecord[]
+) {
+  const { data: sold, error: soldError } = await supabase
+    .from("records")
+    .select("id")
+    .eq("order_id", orderId)
+    .eq("sold", true)
+    .in(
+      "id",
+      targets.map((r) => r.id)
+    )
+    .limit(1);
+  if (soldError || (sold ?? []).length > 0) {
+    if (soldError) console.error("settle: couldn't check the order before reopening it:", soldError.message);
+    return;
+  }
+  const { error } = await supabase
+    .from("orders")
+    .update({ status: openStatus, updated_at: new Date().toISOString() })
+    .eq("id", orderId)
+    .eq("status", "paid");
+  if (error) console.error(`settle: order ${orderId} stayed paid with nothing sold:`, error.message);
+}
+
+// The records in an order that a PayPal invoice covers: the ones stamped
+// with its id, and the ones its `invoices` row lists (the stamp is a
+// separate write that can fail). `targets` are the unsold ones, `soldIds`
+// the ones an earlier attempt already sold.
+//
+// Only when nothing describes the invoice (no list on its row, and no
+// record anywhere stamped with it) does every unsold record in the order
+// count, as it did before invoices kept a list. Even then a record
+// stamped with some other invoice is left alone.
 async function invoiceRecords(
   supabase: SupabaseClient,
   invoiceId: string,
   orderId: number
-): Promise<DbRecord[]> {
-  const [recs, inv] = await Promise.all([
+): Promise<{ targets: DbRecord[]; soldIds: number[] }> {
+  const [recs, inv, stamped] = await Promise.all([
     supabase.from("records").select("*").eq("order_id", orderId),
     supabase
       .from("invoices")
       .select("record_ids")
       .eq("paypal_invoice_id", invoiceId)
       .maybeSingle(),
+    // Anywhere, not just this order: a stamped record that has moved on
+    // still says what the invoice was for.
+    supabase.from("records").select("id").eq("paypal_invoice_id", invoiceId).limit(1),
   ]);
   if (recs.error) throw new Error(`Couldn't read the records: ${recs.error.message}`);
   if (inv.error) throw new Error(`Couldn't read the invoice: ${inv.error.message}`);
+  if (stamped.error) throw new Error(`Couldn't read the records: ${stamped.error.message}`);
   const members = (recs.data ?? []) as DbRecord[];
   const listed = new Set<number>(
     ((inv.data as { record_ids?: number[] | null } | null)?.record_ids ?? []).map(Number)
   );
-  const onInvoice = (r: DbRecord) => r.paypal_invoice_id === invoiceId || listed.has(r.id);
-  const unsold = members.filter((r) => !r.sold);
-  return listed.size > 0 || members.some(onInvoice) ? unsold.filter(onInvoice) : unsold;
+  const described = listed.size > 0 || (stamped.data ?? []).length > 0;
+  const onInvoice = described
+    ? (r: DbRecord) => r.paypal_invoice_id === invoiceId || listed.has(r.id)
+    : (r: DbRecord) => !r.paypal_invoice_id;
+  const covered = members.filter(onInvoice);
+  return {
+    targets: covered.filter((r) => !r.sold),
+    soldIds: covered.filter((r) => r.sold).map((r) => r.id),
+  };
 }

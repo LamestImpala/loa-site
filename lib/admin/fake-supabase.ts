@@ -40,6 +40,8 @@ export function fakeSupabase(tables: Record<string, Row[]>): {
     let payload: Row | null = null;
     let head = false;
     let count = false;
+    // As in supabase-js, a write answers rows only when .select() asked.
+    let returning = false;
     let limitN: number | null = null;
     let orderBy: { col: string; asc: boolean } | null = null;
 
@@ -69,7 +71,7 @@ export function fakeSupabase(tables: Record<string, Row[]>): {
         }
         const row = { id: nextId++, created_at: new Date().toISOString(), ...payload };
         rows().push(row);
-        return { data: [row], error: null };
+        return { data: returning ? [row] : null, error: null };
       }
       const hit = matching();
       if (op === "select") {
@@ -87,14 +89,15 @@ export function fakeSupabase(tables: Record<string, Row[]>): {
       }
       if (op === "delete") {
         db.tables[table] = rows().filter((r) => !hit.includes(r));
-        return { data: hit, error: null, ...(count ? { count: hit.length } : {}) };
+        return { data: returning ? hit : null, error: null, ...(count ? { count: hit.length } : {}) };
       }
       for (const r of hit) Object.assign(r, payload);
-      return { data: hit, error: null };
+      return { data: returning ? hit : null, error: null };
     }
 
     const q = {
       select(_cols?: string, opts?: { count?: string; head?: boolean }) {
+        returning = true;
         if (opts?.head) head = true;
         if (opts?.count) count = true;
         return q;

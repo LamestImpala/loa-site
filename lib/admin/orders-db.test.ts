@@ -122,3 +122,18 @@ test("`into` an order that isn't there fails instead of starting a new one", asy
   );
   assert.equal(db.tables.orders.length, 0);
 });
+
+test("a record invoiced or moved between the read and the release is not let go", async () => {
+  const { client, db } = heldForAmy();
+  // Record 11 lands on an invoice just after placeOrder reads the order's records.
+  const from = client.from.bind(client);
+  let recordCalls = 0;
+  (client as { from: unknown }).from = (table: string) => {
+    if (table === "records" && ++recordCalls === 2) db.tables.records[1].paypal_invoice_id = "INV2-NEW";
+    return from(table);
+  };
+  const placed = await placeOrder(client, [db.tables.records[0] as never], "amy", "invoiced", { only: true });
+  assert.deepEqual(placed.releasedIds, []);
+  assert.equal(db.tables.records[1].order_id, 1);
+  assert.equal(db.tables.records[1].hold_buyer, "amy");
+});

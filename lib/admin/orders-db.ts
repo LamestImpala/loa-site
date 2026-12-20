@@ -183,7 +183,9 @@ async function releaseOthers(
     .filter((r) => !keep.has(r.id) && !r.paypal_invoice_id)
     .map((r) => r.id);
   if (rest.length === 0) return [];
-  const { error: releaseError } = await supabase
+  // The conditions are checked again in the write itself: a record that
+  // was sold, moved or invoiced since the read is not touched.
+  const { data: released, error: releaseError } = await supabase
     .from("records")
     .update({
       hold_buyer: null,
@@ -193,12 +195,15 @@ async function releaseOthers(
       updated_at: now,
     })
     .in("id", rest)
-    .eq("sold", false);
+    .eq("order_id", orderId)
+    .eq("sold", false)
+    .is("paypal_invoice_id", null)
+    .select("id");
   if (releaseError) {
     console.error("placeOrder: couldn't release the order's other records:", releaseError.message);
     return [];
   }
-  return rest;
+  return ((released ?? []) as { id: number }[]).map((r) => r.id);
 }
 
 // Rename the buyer on an order and mirror it onto the records and parcels

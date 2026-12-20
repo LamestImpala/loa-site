@@ -189,3 +189,58 @@ test("when the order can't be written the claim is handed back and nothing is so
   assert.deepEqual(retry, { kind: "sold", orderId: 1, soldIds: [10, 11], failure: null });
   assert.equal(db.tables.orders.length, 1);
 });
+
+test("a stamped record that moved to another order still says what the invoice was for", async () => {
+  // Record 10 was invoiced, then left for order 2. The invoice row has no
+  // list (a mirror made it). Record 11 was never on the invoice.
+  const { client, db } = fakeSupabase({
+    orders: [order({ id: 1, status: "invoiced", buyer_username: "amy", paypal_invoice_id: "INV2-A" })],
+    records: [
+      rec({ id: 10, order_id: 2, paypal_invoice_id: "INV2-A" }),
+      rec({ id: 11, order_id: 1, hold_buyer: "amy" }),
+    ],
+    invoices: [{ paypal_invoice_id: "INV2-A", status: "PAID" }],
+    order_requests: [],
+  });
+  assert.deepEqual(await settlePaidInvoice(client, "INV2-A"), { kind: "closed", orderId: 1 });
+  assert.equal(db.tables.records[1].sold, false, "not sold on a guess");
+});
+
+test("an invoice nothing describes never sells a record on some other invoice", async () => {
+  const { client, db } = fakeSupabase({
+    orders: [order({ id: 1, status: "invoiced", buyer_username: "amy", paypal_invoice_id: "INV2-A" })],
+    records: [rec({ id: 10, order_id: 1 }), rec({ id: 11, order_id: 1, paypal_invoice_id: "INV2-OTHER" })],
+    order_requests: [],
+  });
+  const settled = await settlePaidInvoice(client, "INV2-A");
+  assert.deepEqual(settled, { kind: "sold", orderId: 1, soldIds: [10], failure: null });
+  assert.equal(db.tables.records[1].sold, false);
+  assert.equal(db.tables.records[1].order_id, 1, "and it is not released either");
+});
+
+test("a retry closes a request for records the first attempt sold", async () => {
+  const { client, db } = invoicedSale();
+  db.tables.order_requests.push({ id: 7, status: "new", record_ids: [10], created_at: "2026-09-21T00:00:00Z" });
+  db.fail.push({ table: "records", id: 11, message: "network blip" });
+  await settlePaidInvoice(client, "INV2-A");
+  assert.equal(db.tables.order_requests[2].status, "new", "left open by the failed attempt");
+  await settlePaidInvoice(client, "INV2-A");
+  assert.equal(db.tables.order_requests[2].status, "completed");
+});
+
+test("the claim is not handed back once another check has finished the sale", async () => {
+  const { client, db } = invoicedSale();
+  // After this caller's claim, a later check finds the order paid and
+  // sells the records; then this caller's own order write fails.
+  const from = client.from.bind(client);
+  let orderCalls = 0;
+  (client as { from: unknown }).from = (table: string) => {
+    if (table === "orders" && ++orderCalls === 3) {
+      for (const r of db.tables.records.slice(0, 2)) Object.assign(r, { sold: true, hold_until: null });
+      db.fail.push({ table: "orders", id: 1, message: "network blip" });
+    }
+    return from(table);
+  };
+  await assert.rejects(settlePaidInvoice(client, "INV2-A"), /network blip/);
+  assert.equal(db.tables.orders[0].status, "paid", "a sold order is not reopened");
+});
