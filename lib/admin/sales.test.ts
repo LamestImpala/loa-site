@@ -179,6 +179,18 @@ test("sale reply: once the invoice is out, the reply carries its payment link", 
   assert.match(saleReplyText({ ...base, buyer: "amy", payUrl: " " }), /Reply with your PayPal email/);
 });
 
+test("sale reply: an invoice that was not sent never claims PayPal emailed it", () => {
+  const base = { lines: ["1. A — B — $30"], subtotal: 30, credit: 0, shipping: 6, total: 36 };
+  // Sent, but no link came back: PayPal's own email is how they pay.
+  const sent = saleReplyText({ ...base, buyer: "Jane", email: "jane@example.com", invoiced: true });
+  assert.match(sent, /PayPal has emailed it to this address/);
+  // A draft is not out: the text for it makes no such claim and holds no link.
+  for (const email of ["jane@example.com", null]) {
+    const draft = saleReplyText({ ...base, buyer: "Jane", email, invoiced: false, payUrl: null });
+    assert.doesNotMatch(draft, /has emailed it|Here's your payment link|pay here|https?:/);
+  }
+});
+
 test("sale reply: what the buyer reads has no long dashes and spells out Goods & Services", () => {
   const text = saleReplyText({
     lines: ["1. A — B — $30", "2. C — D — $20"],

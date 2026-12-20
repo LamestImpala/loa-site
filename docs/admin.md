@@ -17,7 +17,7 @@ Controls that write on a single click, a blur or a file choice, with no confirm 
 | Sell | Junk | Marks the sender's mail junk and adds a block rule in `shop_sender_rules` |
 | Sell | Not junk (Junk tab) | Moves the sender's mail back and adds an allow rule |
 | Sell | Mark read, Archive, Close (when no hold is live) | `shop_messages.status`, `order_requests.status` |
-| Sell | Send invoice, Send reminder, Send thank-you, Offer it to the next in line, Send reply | A real PayPal invoice and real email; order, record and message rows |
+| Sell | Send invoice, Send it now, Send reminder, Send thank-you, Offer it to the next in line, Send reply | A real PayPal invoice and real email; order, record and message rows |
 | Sell (Adjust drawer) | Save and hold 48h, Email the quote only, Paid another way | Orders, holds, negotiated prices, sold records, email |
 | Pick | Tapping a row | `records.picked_at` |
 | Pack | Seal box (when every record is marked pulled) | A new `shipments` row |
@@ -77,10 +77,10 @@ Navigation order follows a sale: Today, Sell, Ship, Stock, Reviews. Ship shows a
 
 ## Sell (`/admin/sell`)
 
-- **Shows:** one card per sale, in three groups: Your move, Waiting on the buyer, Paid. Each card has one main button for its next step (Reply, Send invoice or Invoice + copy message, Offer it to the next in line, Send or Copy reminder, Send or Copy thank-you, Close or Archive). Tabs: Open, Closed (`?view=closed`), Junk (`?view=junk`). Header buttons: Check PayPal and New sale.
+- **Shows:** one card per sale, in three groups: Your move, Waiting on the buyer, Paid. Each card has one main button for its next step (Reply, Send it now for an invoice PayPal made but did not send, Send invoice or Invoice + copy message, Offer it to the next in line, Send or Copy reminder, Send or Copy thank-you, Close or Archive). Tabs: Open, Closed (`?view=closed`), Junk (`?view=junk`). Header buttons: Check PayPal and New sale.
 - **Adjust drawer:** the sale desk, for a changed price, a credit, equipment shipping, added or removed records, a quote before the invoice, or a sale that began in a Reddit chat. It can be filled from a card, a pasted DM, the Catalog, or its own search.
 - **Files:** `_sell/sell-page.tsx`, `deal-card.tsx`, `sale-desk.tsx`, `use-desk.ts`, `use-invoice.ts`, `paste-dm.tsx`, `messages.tsx`, `closed.tsx`, `junk.tsx`; `_shell/paypal-check.tsx`, `_shell/sale-flags.ts`.
-- **Calls:** `lib/admin/deals.ts` (`buildDeals` joins requests, mail, holds and orders into cards), `deal-text.ts`, `orders.ts`, `sales.ts`, `messages.ts`, `junk.ts`, `lib/order-parse.ts`; routes `/api/paypal-invoice` and `/api/email-reply`.
+- **Calls:** `lib/admin/deals.ts` (`buildDeals` joins requests, mail, holds and orders into cards), `deal-text.ts`, `orders.ts`, `sales.ts`, `messages.ts`, `junk.ts`, `lib/order-parse.ts`; routes `/api/paypal-invoice`, `/api/paypal-invoice/send` and `/api/email-reply`.
 - **Writes:** see the table above. Things said outside email (a reminder pasted into a Reddit chat) are remembered in this browser's local storage only (`sale-flags.ts`).
 
 ## Ship

@@ -20,6 +20,7 @@ import { HOLD_HOURS, holdExpiry } from "@/lib/admin/orders";
 import { bodyText, replySubject, requestReplySubject, threadFor } from "@/lib/admin/messages";
 import { offerText, requestProgress, salePrice } from "@/lib/admin/sales";
 import { buyerLabel } from "@/lib/admin/buyers";
+import { unsentHint } from "@/lib/invoice-sent";
 import type { PhotoAttachment } from "@/lib/admin/attachments";
 import { useAdmin } from "../_shell/admin-provider";
 import { BuyerField } from "../_shell/buyer-field";
@@ -35,7 +36,9 @@ import { useInvoice } from "./use-invoice";
 // is the same from the buyer's request to the paid order; only its main
 // button changes: Send invoice, Reply, Send reminder, Offer it to the
 // next buyer, Send thank-you. Anything rarer sits under More, and a
-// change to the deal itself opens Adjust.
+// change to the deal itself opens Adjust. An invoice PayPal made but did
+// not send is its own state: the card says the buyer has had nothing, and
+// its main button is Send it now.
 
 const linkButton =
   "text-xs text-neutral-400 underline underline-offset-2 transition hover:text-white disabled:opacity-40";
@@ -234,7 +237,10 @@ export function DealCard({
   const terms = dealTerms(deal);
   const total = dealTotal(deal);
   const inv = o?.invoice ?? null;
-  const payUrl = inv?.recipient_view_url ?? null;
+  // PayPal made the invoice but never sent it. Its link is not offered
+  // while it is a draft: the buyer has nothing to open yet.
+  const unsent = deal.unsent;
+  const payUrl = unsent ? null : (inv?.recipient_view_url ?? null);
   const inbound = deal.thread.filter((m) => m.direction === "in");
   const who = byEmail
     ? deal.buyer || deal.email || "this buyer"
@@ -289,10 +295,13 @@ export function DealCard({
 
   // --- The main buttons ---
 
-  const invoice = () =>
-    act("invoice", async () => {
+  // `draftId` finishes an invoice PayPal made but did not send: that same
+  // invoice is sent, then the message goes as usual. Never a second one.
+  const invoice = (draftId?: string) =>
+    act(draftId ? "send" : "invoice", async () => {
       if (blocker) return onAdjust(deal);
       const sent = await sendInvoice({
+        draftId,
         recs: terms.recs,
         buyer: terms.buyer,
         channel: terms.channel,
@@ -307,6 +316,10 @@ export function DealCard({
       });
       if (sent?.dm) setHanded({ text: sent.dm, handle: terms.buyer });
     });
+  const sendDraft = () => {
+    const id = o?.order.paypal_invoice_id;
+    if (id) void invoice(id);
+  };
 
   // The subject carries the ref code, so the buyer's answer files back to
   // this sale; In-Reply-To threads it under their last message.
@@ -556,8 +569,10 @@ export function DealCard({
       if (!o) return;
       const n = o.recs.length;
       const ok = await cancelInvoice(
-        `Cancel the invoice for ${who} on PayPal and put ${n} record${n === 1 ? "" : "s"} back on the shop? Their pay link stops working.`,
-        "Cancel invoice"
+        unsent
+          ? `Delete the unsent invoice for ${who} on PayPal and put ${n} record${n === 1 ? "" : "s"} back on the shop? ${who} was never sent it.`
+          : `Cancel the invoice for ${who} on PayPal and put ${n} record${n === 1 ? "" : "s"} back on the shop? Their pay link stops working.`,
+        unsent ? "Delete invoice" : "Cancel invoice"
       );
       if (ok) pushToast("success", `Invoice cancelled. ${n} record${n === 1 ? " is" : "s are"} back on the shop.`);
     });
@@ -567,8 +582,10 @@ export function DealCard({
   const changeDeal = () =>
     act("change", async () => {
       const ok = await cancelInvoice(
-        `To change this deal, the invoice ${who} has is cancelled first and their pay link stops working. You then adjust it and send a fresh invoice. Go ahead?`,
-        "Cancel and adjust"
+        unsent
+          ? `To change this deal, the unsent invoice for ${who} is deleted on PayPal first. You then adjust it and send a fresh invoice. Go ahead?`
+          : `To change this deal, the invoice ${who} has is cancelled first and their pay link stops working. You then adjust it and send a fresh invoice. Go ahead?`,
+        unsent ? "Delete and adjust" : "Cancel and adjust"
       );
       if (ok) await onAdjust(deal);
     });
@@ -628,11 +645,17 @@ export function DealCard({
     }
     if (deal.stage === "invoiced") {
       pills.push(
-        <Pill key="invoiced" tone="green">
-          invoice sent · held until paid
-        </Pill>
+        unsent ? (
+          <Pill key="invoiced" tone="amber">
+            invoice not sent · held
+          </Pill>
+        ) : (
+          <Pill key="invoiced" tone="green">
+            invoice sent · held until paid
+          </Pill>
+        )
       );
-      if (deal.stale && o) {
+      if (deal.stale && o && !unsent) {
         pills.push(
           <Pill key="stale" tone="amber">
             unpaid since {timeAgo(inv?.created_at ?? o.order.created_at).replace(" ago", "")}
@@ -708,6 +731,8 @@ export function DealCard({
         tone: "warn",
         text: "No records are left on this invoice: they sold or moved elsewhere. Cancel it, or Check PayPal to close it as paid.",
       };
+    } else if (unsent) {
+      hint = { tone: "warn", text: unsentHint({ who, count: o?.recs.length ?? n, byEmail }) };
     } else if (deal.move === "buyer") {
       hint = {
         text: byEmail
@@ -751,7 +776,7 @@ export function DealCard({
   }
 
   // The message the main button sends, shown before it goes.
-  const previewOf: [string, string] | null =
+  const usualPreview: [string, string] | null =
     deal.stage === "paid"
       ? deal.thanked
         ? deal.lastOut
@@ -772,22 +797,33 @@ export function DealCard({
                   invoiceMessage(deal, "(their PayPal pay link goes here)"),
                 ]
               : null;
+  // An unsent invoice has no link yet, and nothing has gone to the buyer.
+  const previewOf: [string, string] | null =
+    unsent && n > 0
+      ? [
+          "What they'll get once the invoice is sent",
+          invoiceMessage(deal, "(their PayPal pay link goes here)"),
+        ]
+      : usualPreview;
 
-  const main: { label: string; onClick: () => void; title?: string } | null =
+  const sendNowTitle = byEmail
+    ? `Sends this same invoice through PayPal, then emails ${deal.email ?? who} the breakdown with the pay link. It does not make a second invoice.`
+    : "Sends this same invoice through PayPal, then copies the message with the pay link, ready to paste. It does not make a second invoice.";
+  const usualMain: { label: string; onClick: () => void; title?: string } | null =
     deal.next === "reply"
       ? { label: "Reply", onClick: () => setReplyOpen(true), title: `Email ${deal.email} as orders@curiouserrecords.com` }
       : deal.next === "invoice"
         ? blocker
-          ? { label: "Adjust and invoice", onClick: invoice, title: blocker }
+          ? { label: "Adjust and invoice", onClick: () => void invoice(), title: blocker }
           : byEmail
             ? {
                 label: busy === "invoice" ? "Sending…" : `Send invoice · $${total}`,
-                onClick: invoice,
+                onClick: () => void invoice(),
                 title: `Makes the PayPal invoice and emails ${deal.email} the breakdown with the pay link, in one go`,
               }
             : {
                 label: busy === "invoice" ? "Sending…" : `Invoice + copy message · $${total}`,
-                onClick: invoice,
+                onClick: () => void invoice(),
                 title: "Makes the PayPal invoice and copies the message with the pay link, ready to paste into your chat",
               }
         : deal.next === "offer"
@@ -809,6 +845,12 @@ export function DealCard({
               : deal.next === "close"
                 ? { label: busy === "close" ? "Closing…" : deal.loose && !req && !o ? "Archive" : "Close", onClick: close }
                 : null;
+  // An invoice PayPal never sent: finishing it comes before anything else
+  // on the card except answering the buyer.
+  const main =
+    deal.next === "send" && n > 0
+      ? { label: busy === "send" ? "Sending…" : "Send it now", onClick: sendDraft, title: sendNowTitle }
+      : usualMain;
 
   // Nothing left to sell (it sold, or another buyer has it) leaves nothing
   // to adjust either.
@@ -824,7 +866,9 @@ export function DealCard({
       menu.push({
         label: "Change the deal",
         onClick: changeDeal,
-        title: "Cancels this invoice, then opens the deal so you can adjust it and send a fresh one",
+        title: unsent
+          ? "Deletes this unsent invoice, then opens the deal so you can adjust it and send a fresh one"
+          : "Cancels this invoice, then opens the deal so you can adjust it and send a fresh one",
       });
       menu.push({
         label: "They paid another way",
@@ -832,7 +876,11 @@ export function DealCard({
         title: "Mark the records sold without PayPal",
       });
     }
-    menu.push({ label: "Cancel invoice and release", onClick: cancelAndRelease, danger: true });
+    menu.push({
+      label: unsent ? "Delete unsent invoice and release" : "Cancel invoice and release",
+      onClick: cancelAndRelease,
+      danger: true,
+    });
   } else if (deal.stage === "open") {
     if (o && o.recs.length > 0) {
       menu.push({
@@ -1035,7 +1083,7 @@ export function DealCard({
               type="button"
               className={buttonClass}
               disabled={locked}
-              onClick={invoice}
+              onClick={() => void invoice()}
               title={blocker ?? "Makes the PayPal invoice and sends the breakdown with the pay link"}
             >
               {busy === "invoice"
@@ -1058,6 +1106,17 @@ export function DealCard({
           ) : null}
           {deal.stage === "invoiced" ? (
             <>
+              {unsent && deal.next !== "send" && n > 0 ? (
+                <button
+                  type="button"
+                  className={buttonClass}
+                  disabled={locked}
+                  onClick={sendDraft}
+                  title={sendNowTitle}
+                >
+                  {busy === "send" ? "Sending…" : "Send it now"}
+                </button>
+              ) : null}
               {payUrl ? (
                 <button type="button" className={buttonClass} onClick={copyPayLink}>
                   {isCopied("link") ? "Copied!" : "Copy pay link"}
