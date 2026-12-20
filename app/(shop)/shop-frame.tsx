@@ -119,7 +119,7 @@ export async function ShopFrame({
       <div className="shop-rule" aria-hidden />
       <ShippingPauseBanner pause={pause} />
 
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <ShippingPauseProvider pause={pause}>
           <BundleDealProvider deal={deal}>{children}</BundleDealProvider>
         </ShippingPauseProvider>

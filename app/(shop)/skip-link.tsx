@@ -1,5 +1,6 @@
 "use client";
 
+import { SectionLink } from "./section-link";
 import { usePathname } from "next/navigation";
 import { SHOP_PATH_PREFIX } from "@/lib/hosts";
 
@@ -16,12 +17,12 @@ export default function SkipLink() {
     ? pathname.slice(SHOP_PATH_PREFIX.length) || "/"
     : pathname;
   return LIST_PAGE.test(path) ? (
-    <a className="shop-skip-link" href="#records">
+    <SectionLink className="shop-skip-link" href="#records">
       Skip to the listings
-    </a>
+    </SectionLink>
   ) : (
-    <a className="shop-skip-link" href="#main">
+    <SectionLink className="shop-skip-link" href="#main">
       Skip to content
-    </a>
+    </SectionLink>
   );
 }

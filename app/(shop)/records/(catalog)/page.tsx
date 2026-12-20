@@ -4,6 +4,7 @@ import { KeyholeHero } from "../keyhole-hero";
 import { BuyingStrip, BuyingTerms } from "../buying-terms";
 import { SELLER_INFO } from "@/lib/records";
 import { isReduced, trackRecordLine } from "@/lib/record-info";
+import { SectionLink } from "../../section-link";
 import Link from "next/link";
 import { ratingLine, stars, type ReviewSummary } from "@/lib/review";
 import {
@@ -54,9 +55,9 @@ function HeroRating({ summary }: { summary: ReviewSummary }) {
       {line}
     </Link>
   ) : (
-    <a className="shop-keyhole-rating" href="#reviews">
+    <SectionLink className="shop-keyhole-rating" href="#reviews">
       {line}
-    </a>
+    </SectionLink>
   );
 }
 
@@ -68,6 +69,7 @@ function ReviewQuotes({ summary }: { summary: ReviewSummary }) {
     <section
       className="shop-shell shop-reviews"
       id="reviews"
+      tabIndex={-1}
       aria-labelledby="reviews-title"
     >
       <h2 id="reviews-title">What buyers say</h2>

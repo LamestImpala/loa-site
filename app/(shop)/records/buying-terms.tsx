@@ -1,3 +1,4 @@
+import { SectionLink } from "../section-link";
 import Link from "next/link";
 import { FREE_SHIPPING_MIN, SELLER_INFO } from "@/lib/records";
 import type { ItemKind } from "@/lib/supabase";
@@ -24,7 +25,7 @@ export function BuyingStrip({ kind }: { kind: ItemKind }) {
           <li>{SHIPPING_SHORT[kind]}</li>
           <li>{SELLER_INFO.guaranteeShort}</li>
         </ul>
-        <a href="#how-buying-works">Full terms ↓</a>
+        <SectionLink href="#how-buying-works">Full terms ↓</SectionLink>
       </div>
     </aside>
   );
@@ -40,9 +41,9 @@ const SHIPPING: Record<ItemKind, string> = {
 // The link in the hero band that jumps to the terms below the listings.
 export function HowBuyingWorksLink() {
   return (
-    <a className="shop-hero-how" href="#how-buying-works">
+    <SectionLink className="shop-hero-how" href="#how-buying-works">
       How buying works ↓
-    </a>
+    </SectionLink>
   );
 }
 
@@ -64,6 +65,7 @@ export function BuyingTerms({
     <section
       className="shop-shell shop-terms"
       id="how-buying-works"
+      tabIndex={-1}
       aria-labelledby="how-buying-works-title"
     >
       <h2 id="how-buying-works-title">How buying works</h2>

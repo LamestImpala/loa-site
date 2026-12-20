@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-17 (branch claude/funny-mccarthy-ik7u26)
+Last checked against the code: 2026-12-20 (storefront navigation and footer)
 
 ## 1. What the storefront is
 
@@ -237,6 +237,9 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - The return-policy numbers (`RETURN_WINDOW_DAYS`, `REFUND_BUSINESS_DAYS` in `lib/records.ts`) feed `/returns`, the footer and item pages; the merchant account's return settings must say the same thing.
 
 ## 11. Decisions
+
+- Use `SectionLink` for jumps within a shop page. It scrolls without adding a hash entry so Back can restore the catalog where the buyer left it. The href still works in a new tab or before hydration. Give each target `tabIndex={-1}` so tabbing continues there after the jump.
+- The footer reserves the bundle bar's measured height because shipping text and actions can wrap. This replaces the space for the item buy bar while a bundle is present.
 
 - One table for all item kinds: a poster or amplifier flows through the same bundle, request and page code as a record.
 - Client-side filtering over the full list: the server sends the listed catalog once, so filters are instant and live in the URL.

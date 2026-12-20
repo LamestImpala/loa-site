@@ -550,7 +550,7 @@ export default function ItemsClient({
 
   return (
     <>
-      <section id="records" ref={controlsRef} className="shop-shell shop-section shop-controls">
+      <section id="records" tabIndex={-1} ref={controlsRef} className="shop-shell shop-section shop-controls">
         <div className="shop-controls-row">
           <input
             type="search"

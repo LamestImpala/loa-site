@@ -927,6 +927,7 @@ export default function RecordsClient({
 
       <section
         id="records"
+        tabIndex={-1}
         ref={controlsRef}
         className={`shop-shell shop-section shop-controls has-filter-toggle ${
           filtersOpen ? "is-filters-open" : ""
