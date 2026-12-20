@@ -2254,7 +2254,7 @@ html:has(.shop) {
      Keyed to the buy box, not the bar, which comes and goes with scrolling:
      the page's height must not change when it does. */
   .shop:has(.rp-buy) .shop-footer {
-    padding-bottom: calc(var(--space-8) + 72px + env(safe-area-inset-bottom));
+    --shop-buy-height: calc(72px + env(safe-area-inset-bottom));
   }
 }
 /* — desktop: the same bar, slimmer and with the artist and title, once the
@@ -3032,9 +3032,6 @@ html:has(.shop) {
 .record-card.is-selected {
   box-shadow: 0 0 0 2px var(--color-accent);
 }
-.shop-main:has(+ .shop-bundle-bar) {
-  padding-bottom: calc(var(--space-8) * 3);
-}
 /* The bars pinned to the bottom of the screen are one plate: the bundle bar
    here and the item page's buy bar (.rp-buybar), which it replaces once the
    bundle has something in it. Same paper, same gold rule along the top, same
@@ -3236,6 +3233,10 @@ html:has(.shop) {
   background: var(--color-ink);
   color: var(--color-ink-text);
   padding: calc(var(--space-8) + var(--space-2)) var(--space-8);
+  /* The bundle bar replaces the buy bar. Only one needs space. */
+  padding-bottom: calc(
+    var(--space-8) + var(--space-2) + var(--shop-bundle-height, var(--shop-buy-height, 0px))
+  );
 }
 /* A restrained crop of the midnight garden: full strength in the margins
    outside the 1200px text column, barely there behind the text. */
@@ -3728,9 +3729,6 @@ html:has(.shop) {
   .record-select,
   .shop-bundle-bar .btn {
     min-height: 44px;
-  }
-  .shop-main:has(+ .shop-bundle-bar) {
-    padding-bottom: calc(var(--space-8) * 5);
   }
 }
 

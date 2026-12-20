@@ -1,3 +1,4 @@
+import { SectionLink } from "../section-link";
 import Image from "next/image";
 import { PageLayer } from "../page-transitions";
 import { WarmBandArt } from "./warm-band-art";
@@ -34,9 +35,9 @@ export function KeyholeHero({ rating }: { rating?: React.ReactNode }) {
               and round down when it&rsquo;s close.
             </p>
             <div className="shop-keyhole-actions">
-              <a className="shop-keyhole-browse" href="#records">
+              <SectionLink className="shop-keyhole-browse" href="#records">
                 Browse the records <span aria-hidden="true">↓</span>
-              </a>
+              </SectionLink>
               {rating}
             </div>
           </div>

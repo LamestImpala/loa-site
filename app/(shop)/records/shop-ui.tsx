@@ -339,6 +339,21 @@ export function HeldRequest({ onRequest }: { onRequest: () => void }) {
   );
 }
 
+// The fixed bar can wrap as the totals, shipping note or viewport change.
+// Reserve its full height (including the safe area) below the footer links.
+function measureBundleBar(bar: HTMLDivElement) {
+  const shop = bar.closest<HTMLElement>(".shop");
+  if (!shop) return;
+  const observer = new ResizeObserver(() => {
+    shop.style.setProperty("--shop-bundle-height", `${bar.offsetHeight}px`);
+  });
+  observer.observe(bar, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    shop.style.removeProperty("--shop-bundle-height");
+  };
+}
+
 export function BundleBar({
   records,
   onRequest,
@@ -352,7 +367,12 @@ export function BundleBar({
   if (records.length === 0) return null;
   const b = bundleBreakdown(records, 0, dealOn);
   return (
-    <div className="shop-bundle-bar" role="region" aria-label="Your bundle">
+    <div
+      ref={measureBundleBar}
+      className="shop-bundle-bar"
+      role="region"
+      aria-label="Your bundle"
+    >
       <div className="shop-shell shop-bundle-inner">
         <span className="shop-bundle-summary" aria-live="polite">
           {bundleKindSummary(records)} · ${b.subtotal}
