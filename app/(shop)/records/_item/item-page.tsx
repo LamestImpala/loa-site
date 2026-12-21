@@ -27,6 +27,7 @@ import {
   posterYear,
 } from "@/lib/items";
 import { discCount } from "@/lib/disc-count";
+import { validGtin } from "@/lib/google-feed";
 import { discColourLines, discFill, type DiscColor } from "@/lib/disc-style";
 import type { DbRecord, ItemKind } from "@/lib/supabase";
 import {
@@ -243,6 +244,7 @@ function jsonLd(r: DbRecord) {
   const url = `${SITE}${itemPath(r)}`;
   const images = (r.photo_urls?.length ? r.photo_urls : [coverOf(r)]).filter(Boolean);
   const name = displayName(r);
+  const gtin = validGtin(r.barcode);
   const product = {
     "@type": "Product",
     "@id": `${url}#product`,
@@ -259,7 +261,8 @@ function jsonLd(r: DbRecord) {
           {
             ...product,
             name: `${name} (vinyl)`,
-            ...(r.barcode ? { gtin: r.barcode } : {}),
+            // Same check as the feed: a barcode Google would reject is left out.
+            ...(gtin ? { gtin } : {}),
             category: "Media > Music & Sound Recordings > Vinyl",
             subjectOf: { "@id": `${url}#album` },
           },
