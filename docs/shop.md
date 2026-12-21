@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-20 (the paper wall on desktop widths)
+Last checked against the code: 2026-12-21 (the page's `gtin` goes through `validGtin()`)
 
 ## 1. What the storefront is
 
@@ -102,7 +102,7 @@ The storefront's own filtering lives in `lib/record-info.ts` and `records/record
 - Weekend bundle deal (rules in `docs/orders-and-shipping.md`): the shop frame reads `settings.bundle_deal` and hands it down by context (`bundle-deal.tsx`). Whether it is on is decided in the browser from today's date in Phoenix, checked once a minute, so a cached page stops offering it at midnight; the server render never shows it. The bundle bar's total and note, and the bundle buy sheet's total, deal line and nudge, come from `bundleBreakdown(items, 0, dealOn)` and `bundleBarNote()`. A single-record sheet never gets it.
 - Buy bar (`.rp-buybar`): one component for both widths. On phones (760px and under) it shows whenever the in-page button is out of view, and "out of view" is the starting assumption so the server HTML already has it. On wider screens it gets `.is-desk` only after the observer's first answer, and steps aside when a `.rp-related` section or the footer is within 96px of the bottom of the screen. It hides while the bundle has items (`BundleBar` takes the slot). The end check watches what is on screen rather than "scrolled past", because an IntersectionObserver gets no callback when a target jumps past the viewport without crossing it.
 - Related records (`relatedGroups` in `lib/record-info.ts`): up to three groups of four (same artist, same collection, same first genre ranked by shared styles then price gap), no record repeated, sold and held records excluded. Posters and equipment get one group of up to eight. Related covers carry the disc count (`discCountsFor(ids)`, only the ids shown) and the pressing year.
-- Structured data (`jsonLd`): a `Product` per item (`sku` is `CR-<id>`, `gtin` from the barcode), plus a `MusicAlbum` with tracks for records. The `Offer` is left out when sold, says `OutOfStock` while on hold (this must agree with the feed, section 10), and has no shipping rate for equipment. `<` is escaped before the JSON goes into the script tag.
+- Structured data (`jsonLd`): a `Product` per item (`sku` is `CR-<id>`, `gtin` from the barcode when it passes `validGtin()`, section 10), plus a `MusicAlbum` with tracks for records. The `Offer` is left out when sold, says `OutOfStock` while on hold (this must agree with the feed, section 10), and has no shipping rate for equipment. `<` is escaped before the JSON goes into the script tag.
 - Deliberately absent: no `aggregateRating` and no `Review` markup anywhere in the app. The shop's reviews are collected by the shop itself; do not add rating markup without revisiting that decision.
 - Metadata: titles are held to about 65 characters (`pageTitle`) and descriptions to 155 (`fitDescription`). An item page's Open Graph image is its own cover; other pages use the share card.
 
@@ -231,7 +231,7 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - Covers records and posters that are listed, unsold, priced and have an image. Equipment is left out because its shipping is quoted per order and the feed needs a price up front.
 - An item on hold is `out_of_stock` in the feed and `OutOfStock` in the page's JSON-LD (`offer()` in `_item/item-page.tsx`). The feed id is the page's `sku`. Keep the two in agreement.
 - Images: the cover host refuses crawlers that fetch covers directly, so `feedImage()` sends those through the shop's own `/_next/image` route. Photos in storage are linked directly.
-- `validGtin()` drops any barcode that fails the check digit; the item then says `identifier_exists: no`.
+- `validGtin()` drops any barcode that is the wrong length or fails the check digit; the feed item then says `identifier_exists: no`, and the page's JSON-LD leaves `gtin` out. Both use the same function, so they cannot disagree.
 - Shipping block: service, price, packing days and transit days per item. While an away notice is set (`lib/shipping-pause.ts`), `handlingDays()` stretches packing time to the notice's ship day.
 - When the catalog cannot be read the route answers 503 with `Retry-After`, never an empty feed: a product missing from a fetch is removed from Google. Success responses are cached at the CDN for ten minutes.
 - `app/sitemap.ts` and `app/robots.ts` read the request host, so each site serves its own. The shop sitemap lists the five fixed pages and one URL per unsold item (sold items keep their pages but leave the sitemap). `robots.txt` allows everything and points at that host's sitemap.
