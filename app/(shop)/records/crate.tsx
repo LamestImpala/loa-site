@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image, { getImageProps } from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { SELLER_INFO, artistLetter } from "@/lib/records";
 import {
   cleanDiscogsName,
@@ -27,6 +28,17 @@ import type { CrateItem } from "./crate-scene";
 const BEHIND = 7;
 const FLIPPED = 2;
 const SWIPE_PX = 36;
+
+// Where the shopper was in the crate, so coming back from a record's page (or
+// from the covers) opens it at the same place.
+const PLACE_KEY = "cr_crate_at";
+function savedPlace(): number | null {
+  try {
+    return Number(sessionStorage.getItem(PLACE_KEY)) || null;
+  } catch {
+    return null; // private mode, or the server
+  }
+}
 
 type Jump = { id: number; why: string };
 
@@ -119,9 +131,11 @@ export default function Crate({
   buyLabel?: (record: DbRecord) => string;
 }) {
   // Position is kept as a record id so filters and sorts keep your place.
-  const [currentId, setCurrentId] = useState<number | null>(null);
+  const [currentId, setCurrentId] = useState<number | null>(savedPlace);
   const [fell, setFell] = useState<{ why: string; n: number } | null>(null);
+  const router = useRouter();
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const lettersRef = useRef<HTMLDivElement | null>(null);
   const can3d = useSyncExternalStore(noStore, supports3d, () => false);
   const [failed3d, setFailed3d] = useState(false);
   const use3d = can3d && !failed3d;
@@ -149,6 +163,45 @@ export default function Crate({
     setCurrentId(jump.id);
     setFell({ why: jump.why, n: (fell?.n ?? 0) + 1 });
   }
+
+  const currentRecordId = current?.id;
+  useEffect(() => {
+    if (currentRecordId === undefined) return;
+    try {
+      sessionStorage.setItem(PLACE_KEY, String(currentRecordId));
+    } catch {
+      // Private mode: the crate opens at the front next time.
+    }
+  }, [currentRecordId]);
+
+  // Tapping the front record opens its page, as a cover does in the other views.
+  function open() {
+    router.push(recordPath(current));
+  }
+
+  // The first record of each letter, for the jump row (A–Z sort only).
+  const letters = useMemo(() => {
+    const starts: { letter: string; at: number }[] = [];
+    if (!showTabs) return starts;
+    records.forEach((r, at) => {
+      const letter = artistLetter(r.artist);
+      if (starts[starts.length - 1]?.letter !== letter) starts.push({ letter, at });
+    });
+    return starts;
+  }, [records, showTabs]);
+  const hasLetters = letters.length > 1;
+  const letterAt = letters.findLastIndex((l) => l.at <= index);
+
+  // Keep the current letter in view, moving only the row, never the page.
+  useEffect(() => {
+    const row = lettersRef.current;
+    const chip = row?.children[letterAt] as HTMLElement | undefined;
+    if (!row || !chip) return;
+    row.scrollTo({
+      left: chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2,
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }, [letterAt]);
 
   // Arrow keys flip while the crate is on screen and nothing else wants them.
   const keys = useRef({ go, index, last });
@@ -199,6 +252,11 @@ export default function Crate({
     [use3d, records, showTabs, discStyles]
   );
 
+  const names = useMemo(
+    () => (use3d ? records.map((r) => itemName(r.artist, r.title)) : []),
+    [use3d, records]
+  );
+
   if (!current) return null;
 
   const held = isOnHold(current) && !current.sold;
@@ -217,10 +275,11 @@ export default function Crate({
         {use3d ? (
           <Crate3D
             items={items}
+            names={names}
             index={index}
             fallCount={fell?.n ?? 0}
-            onStep={(delta) => go(index + delta)}
-            onPick={(at) => go(at === index ? index + 1 : at)}
+            onGo={go}
+            onOpen={open}
             onUnavailable={() => setFailed3d(true)}
           />
         ) : (
@@ -265,7 +324,8 @@ export default function Crate({
                   aria-hidden="true"
                   onClick={() => {
                     if (swiped.current) return;
-                    go(depth === 0 ? index + 1 : i);
+                    if (depth === 0) open();
+                    else go(i);
                   }}
                 >
                   {tab ? (
@@ -320,7 +380,7 @@ export default function Crate({
         </div>
         )}
 
-        <div className="crate-nav">
+        <div className={`crate-nav ${hasLetters ? "has-letters" : ""}`}>
           <button
             type="button"
             className="btn btn-secondary"
@@ -340,6 +400,21 @@ export default function Crate({
             aria-valuetext={`${index + 1} of ${records.length}: ${itemName(current.artist, current.title)}`}
             disabled={last === 0}
           />
+          {hasLetters ? (
+            <div className="crate-letters" ref={lettersRef} role="group" aria-label="Jump to a letter">
+              {letters.map((l, k) => (
+                <button
+                  key={l.letter}
+                  type="button"
+                  aria-label={`Artists under ${l.letter}`}
+                  aria-pressed={k === letterAt}
+                  onClick={() => go(l.at)}
+                >
+                  {l.letter}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <button
             type="button"
             className="btn btn-secondary"
@@ -349,27 +424,6 @@ export default function Crate({
             Flip →
           </button>
         </div>
-        <p className="crate-hint">
-          {use3d
-            ? "Tap the lifted record or one further back, swipe, or use the ← → keys."
-            : "Tap the front record, swipe, or use the ← → keys."}
-        </p>
-        {/* Below the controls, so the bin and its buttons stay together. */}
-        {use3d ? (
-          <p className="crate-disc-note">
-            Disc colors here are an approximation, not the real disc. For the most accurate look
-            at the disc you&rsquo;re buying, check{" "}
-            <a
-              href={discogsUrl(current)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => track(current.id, "discogs_click")}
-            >
-              its photos on Discogs ↗
-            </a>
-            .
-          </p>
-        ) : null}
       </div>
 
       <div className="card elev-sm crate-plate">
@@ -382,9 +436,19 @@ export default function Crate({
             <StackedName artist={current.artist} title={current.title} figures />
           </Link>
         </h3>
-        <div className="record-meta">
-          {cleanDiscogsName(current.pressing)}
-          {current.collection ? ` · ${current.collection}` : ""}
+        <div className="record-price-row">
+          {reduced ? (
+            <span className="record-prev-price">${current.prev_price}</span>
+          ) : null}
+          {current.sold ? null : <span className="record-price">${current.price}</span>}
+          <Link href={recordPath(current)}>
+            Details
+            <span className="visually-hidden">
+              {" "}
+              for {itemName(current.artist, current.title)}
+            </span>{" "}
+            →
+          </Link>
         </div>
 
         <div className="record-tags">
@@ -403,23 +467,6 @@ export default function Crate({
           {reduced ? (
             <span className="tag tag-accent-2">Drink me · ↓ {dropPct(current)}%</span>
           ) : null}
-        </div>
-
-        {current.notes ? <p className="record-notes">{current.notes}</p> : null}
-
-        <div className="record-price-row">
-          {reduced ? (
-            <span className="record-prev-price">${current.prev_price}</span>
-          ) : null}
-          {current.sold ? null : <span className="record-price">${current.price}</span>}
-          <Link href={recordPath(current)}>
-            Details
-            <span className="visually-hidden">
-              {" "}
-              for {itemName(current.artist, current.title)}
-            </span>{" "}
-            →
-          </Link>
         </div>
 
         {current.sold ? (
@@ -444,11 +491,43 @@ export default function Crate({
           </>
         ) : null}
 
+        <div className="record-meta">
+          {cleanDiscogsName(current.pressing)}
+          {current.collection ? ` · ${current.collection}` : ""}
+        </div>
+        {current.notes ? <p className="record-notes">{current.notes}</p> : null}
+
         {records.length > 1 ? (
           <button type="button" className="crate-hole" onClick={fall}>
             Down the rabbit hole
             <span aria-hidden="true"> ↓</span>
           </button>
+        ) : null}
+      </div>
+
+      <div className="crate-notes">
+        <p className="crate-hint">
+          <span className="crate-hint-touch">
+            Swipe to flip, or fling to flip a few. Tap the front record to open it.
+          </span>
+          <span className="crate-hint-mouse">
+            {use3d ? "Drag" : "Swipe"} to flip, or use the ← → keys. Click the front record to open
+            it, or one behind to go to it.
+          </span>
+        </p>
+        {use3d ? (
+          <p className="crate-disc-note">
+            Disc colors are an approximation. To see the real disc, check{" "}
+            <a
+              href={discogsUrl(current)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => track(current.id, "discogs_click")}
+            >
+              its photos on Discogs ↗
+            </a>
+            .
+          </p>
         ) : null}
       </div>
 

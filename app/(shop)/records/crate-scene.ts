@@ -1,12 +1,15 @@
 // The 3D record bin behind the Crate view (crate-3d.tsx mounts it).
 //
-// An ebonized walnut crate under soft studio light: box-jointed corner posts,
-// thick rounded rails along the front and sloping sides, aged brass on the
-// lower front corners, and an oxblood leather inset on the front with the
-// shop's name stamped in gold. The real listing
-// covers are on the sleeves. The record you stop on
-// lifts out and turns to face you, and its disc slides out in the colour
-// Discogs describes for the pressing (lib/disc-style.ts).
+// You stand square to a low walnut browsing bin and look down into it. The
+// record you're on faces you, whole; the tops of the next ones fan out above
+// it, so you can see what's coming; the ones you've passed tip forward and
+// rest on the front rail, edge-on, out of the way. A brass holder on the front
+// carries the price. When you stop, the record rises a little and its disc
+// slides out in the colour Discogs describes for the pressing (lib/disc-style.ts).
+//
+// Everything hangs off one number, `pos`: where you are in the crate, in
+// records, fractions included. A drag moves it directly and a step springs it
+// along, so a half-finished flip is just a pose like any other.
 //
 // Everything is lit physically (image light from a soft room plus a warm key
 // light that casts shadows), and the wood, leather, foil and vinyl are drawn by small
@@ -24,16 +27,20 @@ export type CrateItem = {
   id: number;
   cover: string | null; // same-origin image URL (WebGL can't read Discogs directly)
   initials: string; // drawn on a tinted sleeve when there is no cover
-  sticker: string[]; // ["$82", "NM/NM"], or ["Sold"]
+  sticker: string[]; // the card on the bin's front: ["$82", "NM/NM"], or ["Sold"]
   sold: boolean;
   tab: string | null; // divider letter where a new one starts (A–Z sort only)
   disc: DiscStyle | null;
 };
 
 export type CrateScene = {
-  // Show `items` with the one at `index` lifted. `fall` = arrived by
+  // Show `items` with the one at `index` in front. `fall` = arrived by
   // "Down the rabbit hole": the record tumbles in from above.
   update(items: CrateItem[], index: number, fall?: boolean): void;
+  // Where the crate is now, in records (2.5 = halfway through a flip).
+  position(): number;
+  // Hold the crate at a position (a drag); null lets it settle on `index`.
+  hold(position: number | null): void;
   // Which position in `items` is under this point of the screen; -1 = none.
   pick(clientX: number, clientY: number): number;
   dispose(): void;
@@ -45,7 +52,8 @@ THREE.ColorManagement.enabled = true;
 // A palette hex used exactly as written by the unlit shaders (stars, ground),
 // which write straight to the screen.
 const raw = (hex: number) => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace);
-const PAPER = new THREE.Color(0xe9dfc9);
+// Sleeve edges, one picked per record: a shelf of spines is never one colour.
+const SPINES = [0xe9dfc9, 0x423b4a, 0xe0c796, 0x582236, 0xd9cfbf, 0x272335, 0x99763d].map((c) => new THREE.Color(c));
 
 // Sleeve and bin measurements, in inches-ish.
 const H = 12.3;
@@ -54,9 +62,9 @@ const W_IN = 13.5;
 const WALL = 0.5;
 const FLOOR = 0.3;
 const Z_FRONT = 5.4;
-const Z_BACK = -9.0;
-const H_FRONT = 4.6;
-const H_BACK = 9.2;
+const Z_BACK = -10.5;
+const H_FRONT = 3.2;
+const H_BACK = 4.0;
 // Radius of the rounded walnut rails along the front and sloping sides.
 const RAIL = 0.42;
 const OUTER_W = W_IN + WALL * 2;
@@ -65,15 +73,23 @@ const Z_MID = (Z_FRONT + Z_BACK) / 2;
 // Box joints: roughly how tall each interlocking finger is.
 const FINGER = 1.0;
 
-// How many sleeves stand behind the lifted one, how many lean flipped in front.
+// The camera looks down at EL; the record in front leans back by the same
+// angle, so its cover faces you square on.
+const EL = 0.54;
+const CAM = { az: 0, el: EL, fov: 24, target: new THREE.Vector3(0.7, 7.9, -2) };
+// Half the height and width that must stay in frame, in inches, at the target.
+const FRAME = { h: 12.1, w: 8.9 };
+
+// How many sleeves stand behind the front one, how many lie flipped.
 const BEHIND = 16;
 const FLIPPED = 5;
-const GAP = 0.44;
-const LEAN_B = 0.17;
-const LEAN_F = 0.35;
-const Z_B_REST = -7.3;
-// The front-most flipped sleeve rests against the inside of the front rail,
-// touching it where the rail's curve runs parallel to the sleeve.
+// Flipped sleeves lean forward onto the front rail. At this angle they lie
+// close to the line of sight (which is steeper down here than at the target),
+// so the pile reads as a stack of edges and clears the name and price below.
+const LEAN_F = 0.88;
+const GAP_F = 0.24;
+// The bottom flipped sleeve touches the rail where its curve runs parallel
+// to the sleeve.
 const Z_F_REST = (() => {
   const nz = Math.cos(LEAN_F);
   const ny = -Math.sin(LEAN_F);
@@ -82,9 +98,22 @@ const Z_F_REST = (() => {
   const qy = H_FRONT - RAIL - off * ny;
   return qz + ((FLOOR - qy) / Math.cos(LEAN_F)) * Math.sin(LEAN_F);
 })();
+// Close enough that the flipped pile hides where the front record stands.
+const Z_FRONT_RECORD = Z_F_REST + 0.6;
+// How far the front record rises once you stop on it, which also lifts its
+// disc clear of the side rails.
+const LIFT = 2.4;
 
-const CAM = { az: 0.38, el: 0.36, fov: 27, dist: 62, target: new THREE.Vector3(0.2, 10.6, -1.2) };
-const HELD = { x: -1.3, y: 10.3, z: 0.9, rx: -0.3, ry: CAM.az };
+// How much of the d-th record back shows above the front one, in inches: wide
+// strips first (enough to read a title), closing up toward the back.
+const FAN = [0];
+for (let d = 1; d <= BEHIND; d++) {
+  FAN.push(FAN[d - 1] + (d === 1 ? LIFT + 1.25 : d >= BEHIND - 1 ? 0 : 1.12 * Math.pow(0.8, d - 2)));
+}
+function fan(d: number) {
+  const k = Math.min(BEHIND - 1, Math.floor(d));
+  return FAN[k] + (FAN[k + 1] - FAN[k]) * Math.min(1, d - k);
+}
 
 const TINTS = [
   ["#ecdae0", "#582236"],
@@ -92,6 +121,13 @@ const TINTS = [
   ["#ece4d4", "#423b4a"],
   ["#dfb4c4", "#371522"],
 ];
+// The front cover and its disc face the warm key light square on, which would
+// wash them out and turn them sepia. Measured against the source images, this
+// brings them back to their own colours with a trace of the lamp left in.
+// Measure again after changing any light.
+const TRUE_TONE = new THREE.Color().setRGB(0.52, 0.58, 0.64, THREE.LinearSRGBColorSpace);
+// Jumps longer than this skip the records in between.
+const RIFFLE = 9;
 const COVER_CACHE_MAX = 80;
 // Covers fetched ahead of the sleeves on show, so a flip rarely waits on one.
 const WARM_AHEAD = 6;
@@ -291,6 +327,7 @@ const DISC_PARS = `
   uniform float uSeed;
   uniform float uParts;
   uniform float uSpin;
+  uniform vec3 uTone;
   varying vec2 vP;
   ${LINES_GLSL}
   ${BUMP_GLSL}
@@ -441,7 +478,7 @@ const DISC_COLOR = `
     dAlpha = 1.0;
   }
   if (dR < 0.15) dCol = vec3(0.001);
-  diffuseColor = vec4(dCol, dAlpha * opacity);
+  diffuseColor = vec4(dCol * uTone, dAlpha * opacity);
 `;
 
 const DISC_MODES: Record<string, number> = {
@@ -459,8 +496,7 @@ const DISC_MODES: Record<string, number> = {
 const DISC_SPIN = (Math.PI * 2) / 10;
 const BLACK_DISC: DiscStyle = { mode: "solid", colors: [{ hex: "#0c0d12", alpha: 1 }], label: "" };
 
-type Pose = { x: number; y: number; z: number; rx: number; ry: number; rz: number; dim: number };
-type SleeveState = Pose & { op: number; slide: number; tag: number };
+type Pose = { x: number; y: number; z: number; rx: number; rz: number; dim: number };
 
 // The shop's fonts are next/font families with generated names; read them
 // off the stage's CSS variables and make sure they're loaded before any
@@ -487,7 +523,16 @@ export async function loadCrateFonts(stage: HTMLElement) {
 // Throws when WebGL isn't available; the caller falls back to the flat crate.
 export function createCrateScene(
   stage: HTMLElement,
-  { reduceMotion, onReady }: { reduceMotion: boolean; onReady?: () => void }
+  {
+    reduceMotion,
+    onReady,
+    onHover,
+  }: {
+    reduceMotion: boolean;
+    onReady?: () => void;
+    // The mouse is over a record that isn't in front: its position, or -1.
+    onHover?: (position: number) => void;
+  }
 ): CrateScene {
   const fonts = stageFonts(stage);
   const ease = (dt: number, rate: number) => (reduceMotion ? 1 : 1 - Math.exp(-dt * rate));
@@ -617,7 +662,9 @@ export function createCrateScene(
   // from PANEL, so its edge stays crisp at any size.
   const PX = 100; // canvas pixels to the inch
   const FRONT_H = H_FRONT - RAIL; // the front board runs up into the rail
-  const PANEL = { side: 0.62, top: 0.66, bottom: 0.34 }; // walnut frame, inches
+  const PANEL = { side: 0.5, top: 0.52, bottom: 0.3 }; // walnut frame, inches
+  // The price card's brass holder sits at the right of the leather.
+  const CARD = { w: 3.3, h: 1.62, x: W_IN / 2 - PANEL.side - 0.3 - 1.65 };
   const plaque = own(
     canvasTexture(
       Math.round(W_IN * PX),
@@ -639,11 +686,13 @@ export function createCrateScene(
         // Blind-tooled sprigs in the corners.
         g.fillStyle = "#00f";
         g.strokeStyle = "#00f";
-        const sz = Math.min(130, ph * 0.42);
-        sprig(g, x0 + 34, y0 + 32, 0.62, sz);
-        sprig(g, x0 + 34, y0 + ph - 32, -0.62, sz);
-        sprig(g, x0 + pw - 34, y0 + 32, Math.PI - 0.62, sz);
-        sprig(g, x0 + pw - 34, y0 + ph - 32, Math.PI + 0.62, sz);
+        const right = (W_IN / 2 + CARD.x - CARD.w / 2 - 0.1) * PX;
+        const mid = (x0 + right) / 2;
+        const sz = Math.min(130, ph * 0.36);
+        sprig(g, x0 + 34, y0 + 30, 0.5, sz);
+        sprig(g, x0 + 34, y0 + ph - 30, -0.5, sz);
+        sprig(g, right - 24, y0 + 30, Math.PI - 0.5, sz);
+        sprig(g, right - 24, y0 + ph - 30, Math.PI + 0.5, sz);
         // The name on one centred line, as large as fits between the sprigs.
         g.fillStyle = "#f00";
         g.textAlign = "center";
@@ -652,10 +701,10 @@ export function createCrateScene(
         let size = 118;
         for (; size > 40; size -= 2) {
           g.font = `400 ${size}px ${fonts.caps}`;
-          spaced(g, size * 0.16);
-          if (g.measureText(name).width <= pw * 0.7) break;
+          spaced(g, size * 0.1);
+          if (g.measureText(name).width <= (right - x0) * 0.86) break;
         }
-        g.fillText(name, w / 2 + size * 0.08, y0 + ph / 2 + size * 0.05);
+        g.fillText(name, mid + size * 0.05, y0 + ph / 2 + size * 0.05);
       },
       false
     )
@@ -841,7 +890,7 @@ export function createCrateScene(
   // onto the sides: a darker face with a burnished edge, a domed slotted screw.
   const brassFace = own(new THREE.MeshStandardMaterial({ color: 0x8a6a37, metalness: 1, roughness: 0.5 }));
   const brassEdge = own(new THREE.MeshStandardMaterial({ color: 0xd4ad66, metalness: 1, roughness: 0.26 }));
-  const CAP = 1.15;
+  const CAP = 0.9;
   const capShape = new THREE.Shape();
   capShape.moveTo(0, 0);
   capShape.lineTo(CAP, 0);
@@ -949,7 +998,7 @@ export function createCrateScene(
   // The key light's shadow of the crate and the lifted record, on that ground.
   const catcher = new THREE.Mesh(
     own(new THREE.PlaneGeometry(70, 70)),
-    own(new THREE.ShadowMaterial({ color: 0x07050a, opacity: 0.6, depthWrite: false }))
+    own(new THREE.ShadowMaterial({ color: 0x07050a, opacity: 0.26, depthWrite: false }))
   );
   catcher.rotation.x = -Math.PI / 2;
   catcher.position.y = 0.002;
@@ -1024,17 +1073,6 @@ export function createCrateScene(
   sleeveGeo.translate(0, H / 2, 0); // pivot on the bottom edge
   const discGeo = own(new THREE.CircleGeometry(5.85, 128));
   const tabGeo = own(new THREE.BoxGeometry(1.9, 1.0, 0.03));
-  // The price tag curls a little off the sleeve.
-  const stickerGeo = own(new THREE.PlaneGeometry(3.5, 2.2, 10, 1));
-  {
-    const pos = stickerGeo.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      const u = pos.getX(k) / 1.75;
-      pos.setZ(k, 0.05 * u * u + 0.02 * u);
-    }
-    stickerGeo.computeVertexNormals();
-  }
-
   const backTexture = own(
     canvasTexture(256, 256, (g, w, h) => {
       g.fillStyle = "#e4d9c2";
@@ -1091,6 +1129,7 @@ export function createCrateScene(
       uParts: { value: style.parts ?? (style.mode === "splatter" ? 1 : 8) },
       uSeed: { value: discSeed(item.id) },
       uSpin: { value: 0 },
+      uTone: { value: TRUE_TONE },
     };
     const material = own(
       new THREE.MeshPhysicalMaterial({
@@ -1098,10 +1137,13 @@ export function createCrateScene(
         transparent: style.colors.some((c) => c.alpha < 1),
         roughness: 0.3,
         metalness: 0,
-        clearcoat: 0.45,
+        // Kept low: the disc faces the light, and any more shine turns black
+        // vinyl silver.
+        specularIntensity: 0.07,
+        clearcoat: 0.05,
         clearcoatRoughness: 0.14,
         anisotropy: 1,
-        envMapIntensity: 2,
+        envMapIntensity: 0.8,
       })
     );
     material.onBeforeCompile = (shader) => {
@@ -1271,60 +1313,99 @@ export function createCrateScene(
     }
   }
 
+  // ── the price card, in a brass holder on the front ──
+
+  const cardMat = own(new THREE.MeshStandardMaterial({ roughness: 0.75, envMapIntensity: 0.4 }));
+  {
+    const z = Z_FRONT + WALL;
+    const y = PANEL.bottom + (FRONT_H - PANEL.top - PANEL.bottom) / 2;
+    const card = new THREE.Mesh(own(new THREE.PlaneGeometry(CARD.w, CARD.h)), cardMat);
+    card.position.set(CARD.x, y, z + 0.03);
+    card.receiveShadow = true;
+    bin.add(card);
+    // Open at the top, like a real label holder, so cards can be swapped.
+    const b = 0.13;
+    const bars: [number, number, number, number][] = [
+      [CARD.w + b * 2, b, 0, -CARD.h / 2 - b / 2 + 0.04],
+      [b, CARD.h + b, -CARD.w / 2 - b / 2 + 0.04, 0],
+      [b, CARD.h + b, CARD.w / 2 + b / 2 - 0.04, 0],
+    ];
+    for (const [w, h, x, dy] of bars) {
+      const bar = new THREE.Mesh(own(new RoundedBoxGeometry(w, h, 0.12, 2, 0.04)), brassEdge);
+      bar.position.set(CARD.x + x, y + dy, z + 0.05);
+      bar.castShadow = true;
+      bin.add(bar);
+    }
+  }
+  let cardText = "";
+  function showCard(lines: string[]) {
+    const text = lines.join("|");
+    if (text === cardText) return;
+    cardText = text;
+    cardMat.map?.dispose();
+    const first = !cardMat.map;
+    cardMat.map = stickerTexture(lines);
+    if (first) cardMat.needsUpdate = true;
+  }
+
   let items: CrateItem[] = [];
   let signature = "";
   let positions = new Map<number, number>(); // record id -> position in items
   let index = 0;
+  let pos = 0; // where the crate is, in records
+  let speed = 0; // records a second
+  let held: number | null = null; // a drag is holding it here
+  let synced = -1; // the rounded pos the mounted sleeves were last chosen for
   let hovered = -1;
   let disposed = false;
   const sleeves = new Map<number, Sleeve>(); // by record id
-  const leaving: Sleeve[] = [];
   const stack = new THREE.Group();
   scene.add(stack);
 
-  function poseFor(i: number): Pose {
-    const d = i - index;
-    if (d === 0) return { x: HELD.x, y: HELD.y, z: HELD.z, rx: HELD.rx, ry: HELD.ry, rz: 0, dim: 1 };
+  const mix = THREE.MathUtils.lerp;
+  const smooth = THREE.MathUtils.smoothstep;
+
+  // Where the sleeve at position i sits for the current `pos`. d counts from
+  // the front record: 1 is the next one back, -1 the last one flipped.
+  function poseFor(i: number, out: Pose) {
     const id = items[i].id;
-    const x = (hash(id, 1) - 0.5) * 0.3;
-    const rz = (hash(id, 2) - 0.5) * 0.022;
-    if (d > 0) {
-      const standing = Math.min(items.length - 1 - index, BEHIND);
-      return {
-        x,
-        y: FLOOR + (hovered === i ? 0.9 : 0),
-        z: Z_B_REST + (standing - d) * GAP,
-        rx: -LEAN_B,
-        ry: 0,
-        rz,
-        dim: Math.max(0.3, 0.9 - (d - 1) * 0.042),
-      };
+    const d = i - pos;
+    // Nothing stands perfectly straight in a crate, except the one you're on.
+    const loose = Math.min(1, Math.abs(d));
+    out.x = (hash(id, 1) - 0.5) * 0.3 * loose;
+    out.rz = (hash(id, 2) - 0.5) * 0.02 * loose;
+    if (d >= 0) {
+      // The bin's floor climbs toward the back, so each one shows over the last.
+      const up = fan(d);
+      out.y = FLOOR + up * 0.52;
+      out.z = Z_FRONT_RECORD - (up - up * 0.52 * Math.cos(EL)) / Math.sin(EL);
+      out.rx = -EL;
+      out.dim = Math.max(0.34, 1 - 0.07 * d);
+      return;
     }
-    const k = -d;
-    const flipped = Math.min(index, FLIPPED);
-    return {
-      x,
-      y: FLOOR,
-      z: Z_F_REST - (flipped - k) * GAP,
-      rx: LEAN_F,
-      ry: 0,
-      rz,
-      dim: Math.max(0.36, 0.62 - (k - 1) * 0.05),
-    };
+    const k = Math.max(1, -d);
+    const over = Math.min(FLIPPED, k);
+    const rest = Z_F_REST - Math.max(0, Math.min(pos, FLIPPED) - over) * GAP_F;
+    const t = Math.min(1, -d);
+    out.y = FLOOR;
+    out.z = mix(Z_FRONT_RECORD, rest, t);
+    out.rx = mix(-EL, LEAN_F, t);
+    out.dim = mix(1, 0.72, t);
   }
 
   class Sleeve {
     item: CrateItem;
     mesh: THREE.Mesh;
-    p: SleeveState;
-    leaving = false;
-    exit: Pose | null = null;
+    // 1 → 0 as a record drops in from above (`tumble`: end over end).
+    drop = 0;
+    tumble = false;
+    private pose: Pose = { x: 0, y: 0, z: 0, rx: 0, rz: 0, dim: 1 };
     private front: THREE.MeshStandardMaterial;
     private back: THREE.MeshStandardMaterial;
     private edge: THREE.MeshStandardMaterial;
+    private spine: THREE.Color;
+    private tab: THREE.Mesh | null = null;
     private tabMat: THREE.MeshStandardMaterial | null = null;
-    private stickerMat: THREE.MeshStandardMaterial | null = null;
-    private mats: THREE.MeshStandardMaterial[];
     private disc: THREE.Mesh;
     private showDisc: boolean;
     // Set for a coloured disc: the angle it has turned to.
@@ -1332,15 +1413,22 @@ export function createCrateScene(
     private placeholder: THREE.Texture | null = null;
     // 0 → 1 as a cover that arrived late comes up out of the dark.
     private lit = 1;
-    private clear = false;
+    private raise = 0; // risen out of the bin: stopped on, or under the mouse
+    private slide = 0; // the disc, out of its sleeve
     private gone = false;
 
-    constructor(item: CrateItem, pose: Pose) {
+    constructor(item: CrateItem) {
       this.item = item;
-      this.front = new THREE.MeshStandardMaterial({ map: blankTexture, roughness: 0.6, envMapIntensity: 0.35 });
+      // Barely any shine: a sheen over the whole sleeve would turn its blacks grey.
+      this.front = new THREE.MeshPhysicalMaterial({
+        map: blankTexture,
+        roughness: 0.7,
+        specularIntensity: 0.1,
+        envMapIntensity: 0.35,
+      });
       this.back = new THREE.MeshStandardMaterial({ map: backTexture, roughness: 0.8 });
-      this.edge = new THREE.MeshStandardMaterial({ color: PAPER, roughness: 0.9 });
-      this.mats = [this.front, this.back, this.edge];
+      this.spine = SPINES[Math.floor(hash(item.id, 11) * SPINES.length)];
+      this.edge = new THREE.MeshStandardMaterial({ roughness: 0.9 });
       this.mesh = new THREE.Mesh(sleeveGeo, [
         this.edge,
         this.edge,
@@ -1349,9 +1437,7 @@ export function createCrateScene(
         this.front,
         this.back,
       ]);
-      this.mesh.rotation.order = "YXZ";
       this.mesh.userData.sleeve = this;
-      this.mesh.castShadow = true;
       this.mesh.receiveShadow = true;
 
       const discMat = discMaterialFor(item);
@@ -1371,11 +1457,10 @@ export function createCrateScene(
           map: tabTexture(item.tab),
           side: THREE.DoubleSide,
         });
-        this.mats.push(this.tabMat);
-        const tab = new THREE.Mesh(tabGeo, this.tabMat);
-        tab.castShadow = true;
-        tab.position.set(-H / 2 + 1.3 + ((item.tab.charCodeAt(0) * 7) % 5) * 2.3, H + 0.44, 0);
-        this.mesh.add(tab);
+        this.tab = new THREE.Mesh(tabGeo, this.tabMat);
+        this.tab.castShadow = true;
+        this.tab.position.x = -H / 2 + 1.3 + ((item.tab.charCodeAt(0) * 7) % 5) * 2.3;
+        this.mesh.add(this.tab);
       }
 
       if (item.cover) {
@@ -1393,8 +1478,6 @@ export function createCrateScene(
       } else {
         this.initials();
       }
-
-      this.p = { ...pose, op: 0, slide: 0, tag: 0 };
     }
 
     // No cover to show: the artist's initials on a tinted sleeve.
@@ -1404,77 +1487,64 @@ export function createCrateScene(
       this.lit = 1;
     }
 
-    private sticker() {
-      if (this.stickerMat) return;
-      this.stickerMat = new THREE.MeshStandardMaterial({
-        map: stickerTexture(this.item.sticker),
-        transparent: true,
-        opacity: 0,
-      });
-      const mesh = new THREE.Mesh(stickerGeo, this.stickerMat);
-      mesh.position.set(H / 2 - 1.9, H - 1.7, T / 2 + 0.03);
-      mesh.rotation.z = -0.07;
-      this.mesh.add(mesh);
-    }
+    update(dt: number) {
+      const at = positions.get(this.item.id) ?? -1;
+      if (at === -1) return;
+      const d = at - pos;
+      // The ends of the run sit exactly behind their neighbours, so sleeves
+      // come and go there unseen.
+      this.mesh.visible = d <= BEHIND && d >= -FLIPPED - 0.5;
+      const p = this.pose;
+      poseFor(at, p);
 
-    update(dt: number, now: number) {
-      const at = this.leaving ? -1 : (positions.get(this.item.id) ?? -1);
-      const held = at === index && !this.leaving;
-      const tgt = this.leaving || at === -1 ? (this.exit ?? this.p) : poseFor(at);
-      const p = this.p;
-      const a = ease(dt, held ? 6.5 : 9);
-      const b = ease(dt, held ? 9 : 7.5);
-      // The lifted record turns to face you once it's clear of its neighbours,
-      // so its corners don't sweep through them on the way up.
-      const lift = held ? THREE.MathUtils.smoothstep((p.y - FLOOR) / (HELD.y - FLOOR), 0.2, 0.75) : 1;
-      p.x += (tgt.x - p.x) * a;
-      p.z += (tgt.z - p.z) * a;
-      p.rx += (tgt.rx - p.rx) * a;
-      p.ry += (tgt.ry * lift - p.ry) * ease(dt, held ? 8 : 12);
-      p.rz += (tgt.rz - p.rz) * a;
-      p.y += (tgt.y - p.y) * b;
-      p.dim += (tgt.dim - p.dim) * ease(dt, 8);
-      p.op += ((this.leaving ? 0 : 1) - p.op) * ease(dt, 10);
+      this.drop *= 1 - ease(dt, this.tumble ? 4.5 : 7);
+      if (this.drop < 0.002) this.drop = 0;
+      const stopped = at === index && held === null && Math.abs(d) < 0.04 && this.drop < 0.1;
+      // Never more than the flip allows: it sinks back in as the drag begins.
+      const room = at === index ? 1 - smooth(Math.abs(d), 0, 0.4) : 1;
+      const raise = stopped ? LIFT : hovered === at ? 0.55 : 0;
+      this.raise += (raise - this.raise) * ease(dt, 8);
+      if (at === index) this.raise = Math.min(this.raise, LIFT * room);
+      this.slide += ((stopped && this.showDisc ? 1 : 0) - this.slide) * ease(dt, stopped ? 3.5 : 16);
 
-      const settled = held && Math.abs(tgt.y - p.y) < 0.5;
-      p.slide += ((settled && this.showDisc ? 1 : 0) - p.slide) * ease(dt, settled ? 3.5 : 14);
-      p.tag += ((settled ? 1 : 0) - p.tag) * ease(dt, settled ? 7 : 16);
-      if (held) this.sticker();
-
-      let y = p.y;
-      let rz = p.rz;
-      if (held && !reduceMotion) {
-        y += Math.sin(now * 1.2) * 0.09 * p.tag;
-        rz += Math.sin(now * 0.8) * 0.006 * p.tag;
-      }
-      this.mesh.position.set(p.x, y, p.z);
-      this.mesh.rotation.set(p.rx, p.ry, rz);
+      // Rising follows the sleeve's own lean, as if drawn straight out.
+      const fall = this.drop * (this.tumble ? 24 : 5);
+      this.mesh.position.set(
+        p.x,
+        p.y + this.raise * Math.cos(p.rx) + fall,
+        p.z + this.raise * Math.sin(p.rx)
+      );
+      this.mesh.rotation.set(
+        p.rx - (this.tumble ? this.drop * 1.1 : 0),
+        0,
+        p.rz - (this.tumble ? this.drop * 0.5 : 0)
+      );
+      // The flipped pile hangs over the front and would put the card in shade.
+      this.mesh.castShadow = d > -0.6;
 
       this.lit += (1 - this.lit) * ease(dt, 6);
+      const near = hovered === at ? 1 : p.dim;
       // A sold record's cover is shown, but faded.
-      const dim = p.dim * (this.item.sold ? 0.6 : 1) * (0.3 + 0.7 * this.lit);
-      this.front.color.setScalar(dim);
+      this.front.color
+        .copy(TRUE_TONE)
+        .multiplyScalar(near * (this.item.sold ? 0.6 : 1) * (0.3 + 0.7 * this.lit));
       this.back.color.setScalar(p.dim);
-      this.edge.color.copy(PAPER).multiplyScalar(p.dim);
-      if (this.tabMat) this.tabMat.color.setScalar(Math.min(1, p.dim + 0.08));
-
-      const clear = p.op < 0.995;
-      if (clear !== this.clear) {
-        this.clear = clear;
-        for (const m of this.mats) {
-          m.transparent = clear;
-          m.needsUpdate = true;
-        }
+      this.edge.color.copy(this.spine).multiplyScalar(p.dim * 0.8);
+      if (this.tab && this.tabMat) {
+        this.tabMat.color.setScalar(Math.min(1, p.dim + 0.12));
+        // Tabs grow in at the back and duck down with a flipped record.
+        const s = (1 - smooth(d, BEHIND - 6, BEHIND - 2)) * (1 - smooth(-d, 0.5, 1));
+        this.tab.visible = s > 0.01;
+        this.tab.scale.y = Math.max(0.01, s);
+        this.tab.position.y = H - 0.06 + 0.5 * s;
       }
-      for (const m of this.mats) m.opacity = clear ? p.op : 1;
 
-      this.disc.visible = p.slide > 0.01;
-      this.disc.position.x = p.slide * 4.2;
+      this.disc.visible = this.slide > 0.01;
+      this.disc.position.x = this.slide * discOut;
       // It gets going as it slides out and runs down as it goes back in.
       if (this.spin && this.disc.visible) {
-        this.spin.value = (this.spin.value + dt * DISC_SPIN * p.slide) % (Math.PI * 2);
+        this.spin.value = (this.spin.value + dt * DISC_SPIN * this.slide) % (Math.PI * 2);
       }
-      if (this.stickerMat) this.stickerMat.opacity = p.tag * p.op;
     }
 
     dispose() {
@@ -1482,47 +1552,26 @@ export function createCrateScene(
       stack.remove(this.mesh);
       if (this.item.cover) releaseCover(this.item.cover);
       this.placeholder?.dispose();
-      this.stickerMat?.map?.dispose();
-      this.stickerMat?.dispose();
-      for (const m of this.mats) m.dispose();
+      for (const m of [this.front, this.back, this.edge, this.tabMat]) m?.dispose();
     }
   }
 
   // Keep sleeves mounted only for the stretch of the crate you can see.
-  function sync(jump: boolean, tumble: boolean) {
+  function sync() {
+    synced = Math.round(pos);
     const last = items.length - 1;
-    const from = Math.max(0, index - FLIPPED);
-    const to = Math.min(last, index + BEHIND);
-    const keep = new Set<number>();
-    for (let i = from; i <= to; i++) keep.add(items[i].id);
-
+    const from = Math.max(0, synced - FLIPPED - 1);
+    const to = Math.min(last, synced + BEHIND);
     for (const [id, s] of sleeves) {
-      if (keep.has(id)) continue;
+      const at = positions.get(id) ?? -1;
+      if (at >= from && at <= to) continue;
       sleeves.delete(id);
-      if (jump) {
-        s.dispose();
-      } else {
-        s.leaving = true;
-        s.exit = { ...s.p, rx: s.p.rx + (s.p.rx > 0 ? 0.12 : 0), dim: 0.2 };
-        leaving.push(s);
-      }
+      s.dispose();
     }
     for (let i = from; i <= to; i++) {
       const item = items[i];
       if (sleeves.has(item.id)) continue;
-      const s = new Sleeve(item, poseFor(i));
-      if (jump && i === index && !reduceMotion) {
-        if (tumble) {
-          s.p.y += 22;
-          s.p.rx = -1.1;
-          s.p.rz = -0.45;
-          s.p.op = 1;
-        } else {
-          s.p.y += 5; // settles in from just above
-        }
-      } else if (jump) {
-        s.p.op = 1;
-      }
+      const s = new Sleeve(item);
       sleeves.set(item.id, s);
       stack.add(s.mesh);
     }
@@ -1532,7 +1581,32 @@ export function createCrateScene(
     }
   }
 
-  // ── pointer: hover lifts a record further back; the view leans a little ──
+  // Move toward the drag, or settle on `index` like a sprung card.
+  function travel(dt: number) {
+    if (held !== null) {
+      pos += (held - pos) * ease(dt, 28);
+      speed = 0;
+      return;
+    }
+    if (reduceMotion) {
+      pos = index;
+      return;
+    }
+    const w = 10;
+    // Small steps keep the spring steady through a slow frame.
+    const steps = Math.max(1, Math.ceil(dt / 0.012));
+    for (let k = 0; k < steps; k++) {
+      speed += ((index - pos) * w * w - 2 * w * speed) * (dt / steps);
+      pos += speed * (dt / steps);
+    }
+    if (Math.abs(index - pos) < 0.001 && Math.abs(speed) < 0.01) {
+      pos = index;
+      speed = 0;
+    }
+    pos = Math.min(items.length - 1, Math.max(0, pos));
+  }
+
+  // ── pointer: hover raises a record further back; the view leans a little ──
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -1546,24 +1620,29 @@ export function createCrateScene(
     );
     raycaster.setFromCamera(pointer, camera);
     const meshes: THREE.Object3D[] = [];
-    for (const s of sleeves.values()) meshes.push(s.mesh);
+    for (const s of sleeves.values()) if (s.mesh.visible) meshes.push(s.mesh);
     const hit = raycaster.intersectObjects(meshes, false)[0];
     if (!hit) return -1;
     const sleeve = hit.object.userData.sleeve as Sleeve;
     return positions.get(sleeve.item.id) ?? -1;
   }
 
+  function hover(i: number) {
+    if (i === hovered) return;
+    hovered = i;
+    onHover?.(i);
+  }
   function onMove(e: PointerEvent) {
     if (e.pointerType !== "mouse") return;
-    const i = pick(e.clientX, e.clientY);
-    hovered = i > index ? i : -1;
-    stage.style.cursor = i === -1 ? "grab" : "pointer";
+    const i = held === null ? pick(e.clientX, e.clientY) : -1;
+    hover(i > index ? i : -1);
+    stage.style.cursor = held !== null ? "grabbing" : i === -1 ? "grab" : "pointer";
     if (reduceMotion) return;
-    look.dAz = pointer.x * 0.07;
-    look.dEl = pointer.y * 0.035;
+    look.dAz = pointer.x * 0.12;
+    look.dEl = pointer.y * 0.03;
   }
   function onLeave() {
-    hovered = -1;
+    hover(-1);
     look.dAz = 0;
     look.dEl = 0;
   }
@@ -1572,9 +1651,9 @@ export function createCrateScene(
 
   // ── run ──
 
+  let dist = 60;
+  let discOut = 3;
   function aim() {
-    // A narrow stage pulls the camera back so the whole bin stays in frame.
-    const dist = CAM.dist * Math.max(1, 0.94 / camera.aspect);
     camera.position.set(
       CAM.target.x + dist * Math.cos(look.el) * Math.sin(look.az),
       CAM.target.y + dist * Math.sin(look.el),
@@ -1590,6 +1669,12 @@ export function createCrateScene(
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // Far enough back that the whole bin stays in frame, whichever way is tight.
+    const tan = Math.tan(THREE.MathUtils.degToRad(CAM.fov / 2));
+    dist = Math.max(FRAME.h / tan, FRAME.w / (tan * camera.aspect));
+    // The disc comes out as far as there's room for, short of where it would
+    // meet the side rail.
+    discOut = Math.min(3.2, Math.max(2.4, dist * tan * camera.aspect - 6.3));
     camera.updateProjectionMatrix();
     // Resizing wipes the canvas: draw again now, not a blank frame later.
     if (painted) {
@@ -1631,15 +1716,9 @@ export function createCrateScene(
       stage.style.setProperty("--crate-py", `${dy.toFixed(1)}px`);
     }
 
-    for (const s of sleeves.values()) s.update(dt, now);
-    for (let k = leaving.length - 1; k >= 0; k--) {
-      const s = leaving[k];
-      s.update(dt, now);
-      if (s.p.op < 0.02) {
-        s.dispose();
-        leaving.splice(k, 1);
-      }
-    }
+    travel(dt);
+    if (Math.round(pos) !== synced) sync();
+    for (const s of sleeves.values()) s.update(dt);
     if (!reduceMotion) starMat.uniforms.uTime.value = now;
     renderer.render(scene, camera);
     if (!painted) {
@@ -1657,19 +1736,44 @@ export function createCrateScene(
       const nextSignature = nextItems.map((it) => `${it.id}${it.tab ?? ""}`).join(",");
       const listChanged = nextSignature !== signature;
       const clamped = Math.min(Math.max(0, nextItems.length - 1), Math.max(0, nextIndex));
-      const far = Math.abs(clamped - index) > 3;
       items = nextItems;
       index = clamped;
-      hovered = -1;
+      hover(-1);
       if (listChanged) {
         signature = nextSignature;
         positions = new Map(items.map((it, i) => [it.id, i]));
         // A new filter or sort: restock the bin rather than animate the shuffle.
         for (const s of sleeves.values()) s.dispose();
         sleeves.clear();
+        held = null;
       }
       if (!items.length) return;
-      sync(fall || listChanged || far, fall || first);
+      showCard(items[index].sticker);
+      if (first && !fall) {
+        // Opening the crate riffles the last few back, which shows how it moves.
+        pos = reduceMotion ? index : Math.min(items.length - 1, index + 4);
+        speed = 0;
+      } else if (fall || listChanged) {
+        pos = index;
+        speed = 0;
+      } else if (held === null && Math.abs(index - pos) > RIFFLE) {
+        // A long jump: skip the middle and flip through the last stretch.
+        pos = index - Math.sign(index - pos) * 4;
+        speed = 0;
+      }
+      sync();
+      if ((fall || (listChanged && !first)) && !reduceMotion) {
+        const s = sleeves.get(items[index].id);
+        if (s) {
+          s.drop = 1;
+          s.tumble = fall;
+        }
+      }
+    },
+    position: () => pos,
+    hold(position) {
+      held = position;
+      if (position !== null) hover(-1);
     },
     pick,
     dispose() {
@@ -1684,9 +1788,8 @@ export function createCrateScene(
       stage.style.removeProperty("--crate-px");
       stage.style.removeProperty("--crate-py");
       for (const s of sleeves.values()) s.dispose();
-      for (const s of leaving) s.dispose();
       sleeves.clear();
-      leaving.length = 0;
+      cardMat.map?.dispose();
       for (const e of covers.values()) e.tex?.dispose();
       covers.clear();
       for (const d of owned) d.dispose();

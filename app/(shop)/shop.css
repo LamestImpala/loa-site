@@ -4430,6 +4430,7 @@ html:has(.shop) {
 }
 .shop .crate-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   margin-top: calc(9% + var(--space-4));
@@ -4439,8 +4440,94 @@ html:has(.shop) {
   min-width: 0;
   accent-color: var(--color-accent);
 }
+/* Letters to jump to, when the crate is filed A–Z: one line, swiped along. */
+.shop .crate-letters {
+  position: relative; /* chips measure from here (crate.tsx) */
+  display: flex;
+  order: 1; /* a line of its own, under the buttons and slider */
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.shop .crate-letters::-webkit-scrollbar {
+  display: none;
+}
+.shop .crate-letters button {
+  flex: 1 0 auto;
+  min-width: 28px;
+  min-height: 36px;
+  padding: 0;
+  cursor: pointer;
+  font-family: var(--font-caps);
+  font-size: 16px;
+  color: var(--color-neutral-700);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--color-divider);
+}
+.shop .crate-letters button[aria-pressed="true"] {
+  color: var(--color-accent-700);
+  background: var(--color-accent-100);
+  border-bottom-color: var(--color-accent);
+}
+/* With a mouse there is no swiping the row: show every letter. */
+@media (hover: hover) and (min-width: 641px) {
+  .shop .crate-letters {
+    flex-wrap: wrap;
+  }
+}
+@media (hover: hover) {
+  .shop .crate-letters button:hover {
+    color: var(--color-accent);
+  }
+}
+@media (hover: none), (max-width: 640px) {
+  .shop .crate-letters button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 18px;
+  }
+}
+/* On a phone the letters take the slider's place between the buttons, which
+   keeps the price and the buy button on the first screen. */
+@media (max-width: 640px) {
+  .shop .crate-nav.has-letters {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+  }
+  .shop .crate-nav.has-letters .crate-scrub {
+    display: none;
+  }
+  .shop .crate-nav.has-letters .crate-letters {
+    order: 0;
+    flex: 1 1 0;
+    mask-image: linear-gradient(to right, transparent, #000 16px calc(100% - 16px), transparent);
+  }
+  .shop .crate-nav .btn {
+    flex: none;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}
+.shop .crate-notes {
+  display: grid;
+  gap: var(--space-1);
+}
+.shop .crate-hint-touch {
+  display: none;
+}
+@media (hover: none) {
+  .shop .crate-hint-touch {
+    display: inline;
+  }
+  .shop .crate-hint-mouse {
+    display: none;
+  }
+}
 .shop .crate-hint {
-  margin: var(--space-2) 0 0;
+  margin: 0;
   text-align: center;
   font-size: 13px;
   color: var(--color-neutral-700);
@@ -4490,16 +4577,27 @@ html:has(.shop) {
 }
 @media (min-width: 820px) {
   .shop .crate.crate-in-3d {
-    grid-template-columns: minmax(0, 560px) minmax(260px, 360px);
-    gap: 40px;
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: var(--space-3) 24px;
   }
   .shop .crate.crate-in-3d .crate-plate {
-    margin-top: 13%;
+    margin-top: 0;
+  }
+}
+@media (min-width: 1024px) {
+  .shop .crate.crate-in-3d {
+    grid-template-columns: minmax(0, 720px) minmax(260px, 360px);
+    column-gap: 36px;
+  }
+  /* Wide enough for the disc, short enough that the controls stay on screen. */
+  .shop .crate.crate-in-3d .crate-stage3d {
+    aspect-ratio: auto;
+    height: clamp(420px, 100svh - 250px, 660px);
   }
 }
 .shop .crate-stage3d {
   position: relative;
-  aspect-ratio: 1 / 1.06;
+  aspect-ratio: 1 / 1.12;
   overflow: hidden;
   background: var(--color-ink-2);
   border: 1px solid var(--color-accent-2-600);
@@ -4547,6 +4645,24 @@ html:has(.shop) {
   text-align: center;
   font-size: 14px;
   color: var(--color-ink-muted);
+}
+/* The name of the record under the mouse, further back in the bin. */
+.shop .crate-peek {
+  position: absolute;
+  top: 12px;
+  left: 12px; /* in the sky beside the stack, not over it */
+  z-index: 1;
+  max-width: 21%;
+  margin: 0;
+  padding: 5px 10px 6px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--color-ink-text);
+  background: var(--color-ink);
+  border: 1px solid var(--color-accent-2-600);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
 }
 /* The drawn disc is a sketch from Discogs' wording, not a photo. */
 .shop .crate-disc-note {

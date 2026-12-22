@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-21 (the page's `gtin` goes through `validGtin()`)
+Last checked against the code: 2026-12-22 (the crate is seen square on, with free dragging and a letter row)
 
 ## 1. What the storefront is
 
@@ -82,7 +82,7 @@ The storefront's own filtering lives in `lib/record-info.ts` and `records/record
 - Top Shelf display: `top_shelf` is not in `LIST_COLUMNS`; `getTopShelfIds()` is a separate query (empty on error) merged in the catalog page. It shows as a brass `.tag-top-shelf` tag on Cards, a badge on Covers (after sold, hold and price-drop, which take precedence), a note above the list when its chip is picked (`.shop-top-shelf-note`), and a line on the record page. Wording is `TOP_SHELF_LABEL` and `TOP_SHELF_NOTE` in `lib/record-info.ts`. Sold records never show it.
 - Sold records show no price. There is no single gate; each place that prints a price checks `r.sold`:
   - `records-client.tsx` (`recordDetails`, the Covers card, `compactFacts`) and `items-client.tsx`
-  - `crate.tsx` (sticker, plate, live region)
+  - `crate.tsx` (sticker and price card, plate, live region)
   - `_item/item-client.tsx` (`RecordBuyBox` price row; the buy bar needs `canBuy`)
   - `_item/item-page.tsx` (`describe`, the Open Graph title, `jsonLd` leaves out `offers`)
   - `lib/record-info.ts` (`relatedGroups` heading), `lib/google-feed.ts` (`feedEntry` returns null), `app/sitemap.ts` (sold pages left out)
@@ -140,8 +140,11 @@ Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes.
 
 - `crate.tsx` picks 3D when `WebGL2RenderingContext` exists and the shopper has not asked for reduced motion; otherwise, or if the scene throws (`onUnavailable`), the flat CSS crate stays. Because of that check, `createCrateScene` is always called with `reduceMotion: false` today.
 - `crate-3d.tsx` loads the scene with `import("./crate-scene")`, so three.js (`three` 0.170) is downloaded only when the Crate view opens. `crate-scene.ts` is the only file that imports three.
-- Scene API: `createCrateScene(stage, opts)` returns `update(items, index, fall)`, `pick(clientX, clientY)` and `dispose()`. `CrateItem` is what a sleeve needs (cover URL, initials, sticker lines, tab letter, disc style).
-- Structure: an alpha WebGL renderer with soft shadows, a fixed camera (`CAM`) that leans with the pointer, image light from `RoomEnvironment` plus a shadow-casting key light, a fill and a rim. The crate is built from boards and rails with procedural wood, leather, gold and brass added to three's own materials through `onBeforeCompile`; there are no texture files. Each record is a `Sleeve` (cover, back, edge, optional tab and sticker, a disc mesh). `sync()` keeps `FLIPPED` (5) sleeves in front of the lifted one and `BEHIND` (16) behind; `poseFor()` places them.
+- Scene API: `createCrateScene(stage, opts)` returns `update(items, index, fall)`, `position()`, `hold(position | null)`, `pick(clientX, clientY)` and `dispose()`; `opts.onHover` reports the record under the mouse. `CrateItem` is what a sleeve needs (cover URL, initials, price card lines, tab letter, disc style).
+- Position: the whole pose comes from one number, `pos` (records, with fractions). A drag or a sideways trackpad scroll moves it through `hold()`; letting go springs it to `index`. `poseFor()` turns the distance from `pos` into a place: the front record, the fan behind it (`FAN`: how much of each cover shows), or the pile tipped onto the front rail. Jumps longer than `RIFFLE` skip the middle and flip through the last few.
+- Structure: an alpha WebGL renderer with soft shadows, a camera square to the bin and looking down at `EL` that leans with the pointer, image light from `RoomEnvironment` plus a shadow-casting key light, a fill and a rim. The front record leans back by the same `EL`, so its cover is undistorted. The crate is built from boards and rails with procedural wood, leather, gold and brass added to three's own materials through `onBeforeCompile`; there are no texture files. The price and grades are on a card in a brass holder on the front board ("Sold" and no price for a sold record), never over the cover. Each record is a `Sleeve` (cover, back, edge, optional tab, a disc mesh). `sync()` keeps `FLIPPED` (5) sleeves in front and `BEHIND` (16) behind.
+- Colour: `TRUE_TONE` scales covers and discs so the warm key light does not wash them out. It was set by comparing rendered covers with their source images; measure again after changing a light, the camera angle or the tone mapping. Disc shine is kept low because the disc faces the light and more of it turned black vinyl silver.
+- Side rails are low and `LIFT` is high enough that the disc clears the right rail. Change `H_BACK`, `LIFT` and the disc's reach (`discOut`) together.
 - Cover images: WebGL can only read same-origin (or CORS-enabled) images and the cover host sends no CORS headers. `coverTexture()` in `crate.tsx` therefore asks `getImageProps()` for the `/_next/image` URL and passes that. Never hand the scene a raw remote URL.
 - Texture handling: covers are decoded off the main thread and uploaded with `renderer.initTexture` before first use, fetched a few sleeves ahead (`WARM_AHEAD`, `WARM_BACK`), reference counted, and evicted past `COVER_CACHE_MAX`. A cover that fails falls back to initials.
 - Shader gotchas:
@@ -150,6 +153,7 @@ Colour-space rule: the hex values are sRGB. The 2D painter writes them as bytes.
   - Disc materials share one program (`customProgramCacheKey`), and there is one material per distinct disc; plain black is shared by all.
 - Performance: the frame loop skips rendering while the stage is off screen or empty; pixel ratio is capped at 2; the shadow map is 1024 on small stages and 2048 otherwise; a new filter or sort restocks the bin instead of animating the shuffle; `dispose()` frees everything and drops the GL context.
 - Keyboard: `crate.tsx` listens for arrow keys, Home and End on `window` while the bin is on screen and no dialog is open. The handler calls `closest` on the event target, so a synthetic key event in a test must be dispatched on an element, not on `window`.
+- Controls (`crate.tsx`, `crate-3d.tsx`): drag or swipe to flip, fling for up to seven, tap the front record to open its page, tap any other to go to it. Vertical swipes and wheel scrolls still move the page. Filed A–Z, a row of letters jumps to each letter's first record; on a phone it replaces the slider so the price and Request button stay on the first screen. The place is kept in `sessionStorage` under `cr_crate_at`.
 - `.crate-disc-note` under the 3D bin tells buyers the drawn disc is an approximation and links to the pressing.
 
 ## 7. Styling rules
@@ -249,6 +253,8 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 - Sold records keep their pages but never show a price.
 - Disc colours are parsed from pressing notes, with a typed override, rather than stored as colour values: the words are also what the buyer reads.
 - The disc recipe exists twice (GLSL and TypeScript) so the catalog can show discs without loading WebGL.
+- The crate is seen square on, not at an angle: the angled view hid the records still to come behind the front one and showed off the ones already passed.
+- Tapping the front record opens its page, as a cover does in the other views. Flipping has the drag, the buttons and the keys.
 - three.js loads only for the Crate view, and only where WebGL 2 and motion are available; everyone else keeps the flat crate.
 - Covers reach WebGL and the product feed through the Next image route, because the cover host allows neither cross-origin reads nor crawlers.
 - Hand-written CSS scoped under `.shop`: the shop has its own look and shares a bundle with a differently themed site.
@@ -270,7 +276,6 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 
 ## 12. Open questions
 
-- Disc colour space in the crate: an older build note says disc colours must reach the shader as plain sRGB hex and must not be linearised. The current scene turns colour management on and builds the uniforms with `new THREE.Color(hex)`, which converts them. The later lit rebuild may have made the old rule obsolete, or crate discs may now differ from the intended colours. Not checked by eye.
 - `content-visibility` on catalog cards: a note says grid cards use it (so off-screen cards measure zero). No such rule exists in `shop.css` today. It may have been removed on purpose or lost.
 - "Last in the file": the comment on the phone reading-text block in `shop.css` says it is last so that it outranks the base rules, but the page-transition rules now follow it. Nothing conflicts today; either the comment or the order could be tidied.
 - Solid-colour discs on touch screens: a build note observes that at the 30px touch lift a solid-colour disc's label stays hidden behind the cover, so its turn is hard to see. The CSS confirms the lift (`.disc-peek.is-turning` moves up 30px); how much of the disc and label that exposes was not measured here, and no one has asked for a change.
