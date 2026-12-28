@@ -127,7 +127,7 @@ test("landing referrer: a Reddit post's tag wins, then the referring site", () =
   // The Reddit app sends no referrer, so the tag is all there is.
   assert.equal(landingReferrer("?utm_source=reddit", "", own), "reddit.com");
   assert.equal(landingReferrer("?coll=Top+Shelf&utm_source=Reddit", "https://old.reddit.com/", own), "reddit.com");
-  // So do the Instagram and Threads profile links, and Instagram's own "ig".
+  // So do tagged Instagram and Threads links, and Instagram's own "ig".
   assert.equal(landingReferrer("?utm_source=instagram", "", own), "instagram.com");
   assert.equal(landingReferrer("?utm_source=ig&utm_medium=social", "https://l.instagram.com/", own), "instagram.com");
   assert.equal(landingReferrer("?utm_source=threads", "", own), "threads.com");

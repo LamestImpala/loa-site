@@ -67,7 +67,7 @@ export function parseTrackBody(body: unknown): TrackHit | null {
 }
 
 // Where a landing visit came from, as a host. A tagged link (the Reddit
-// posts' ?utm_source=reddit, the Instagram and Threads profile links) wins,
+// posts' ?utm_source=reddit, or an Instagram or Threads link) wins,
 // because the apps and many browsers send no referrer; otherwise it is the
 // referring site, unless that is the shop itself. "ig" is the tag Instagram
 // puts on profile links by itself.
