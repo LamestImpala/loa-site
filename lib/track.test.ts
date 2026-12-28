@@ -127,6 +127,10 @@ test("landing referrer: a Reddit post's tag wins, then the referring site", () =
   // The Reddit app sends no referrer, so the tag is all there is.
   assert.equal(landingReferrer("?utm_source=reddit", "", own), "reddit.com");
   assert.equal(landingReferrer("?coll=Top+Shelf&utm_source=Reddit", "https://old.reddit.com/", own), "reddit.com");
+  // So do the Instagram and Threads profile links, and Instagram's own "ig".
+  assert.equal(landingReferrer("?utm_source=instagram", "", own), "instagram.com");
+  assert.equal(landingReferrer("?utm_source=ig&utm_medium=social", "https://l.instagram.com/", own), "instagram.com");
+  assert.equal(landingReferrer("?utm_source=threads", "", own), "threads.com");
   // A tag nobody here writes is ignored rather than stored.
   assert.equal(landingReferrer("?utm_source=spam", "", own), undefined);
   assert.equal(landingReferrer("?utm_source=spam", "https://www.google.com/", own), "www.google.com");
@@ -135,12 +139,15 @@ test("landing referrer: a Reddit post's tag wins, then the referring site", () =
   assert.equal(landingReferrer("", "", own), undefined);
 });
 
-test("landing campaign: a post's tag is read only beside the shop's own source tag", () => {
+test("landing campaign: a post's tag is read only beside the Reddit source tag", () => {
   assert.equal(landingCampaign("?utm_source=reddit&utm_campaign=1206-k3f9"), "1206-k3f9");
   assert.equal(landingCampaign("?utm_source=Reddit&utm_campaign=1206-K3F9"), "1206-k3f9");
   assert.equal(landingCampaign("?utm_source=reddit"), undefined);
   assert.equal(landingCampaign("?utm_campaign=1206-k3f9"), undefined);
   assert.equal(landingCampaign("?utm_source=spam&utm_campaign=1206-k3f9"), undefined);
+  // The Reddit report would count a campaign from anywhere else as Reddit.
+  assert.equal(landingCampaign("?utm_source=instagram&utm_campaign=1206-k3f9"), undefined);
+  assert.equal(landingCampaign("?utm_source=threads&utm_campaign=1206-k3f9"), undefined);
   assert.equal(landingCampaign("?utm_source=reddit&utm_campaign=%3Cscript%3E"), undefined);
   const hit = parseTrackBody({
     event: "visit",

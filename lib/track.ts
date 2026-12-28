@@ -67,10 +67,16 @@ export function parseTrackBody(body: unknown): TrackHit | null {
 }
 
 // Where a landing visit came from, as a host. A tagged link (the Reddit
-// posts' ?utm_source=reddit) wins, because the Reddit app and many browsers
-// send no referrer; otherwise it is the referring site, unless that is the
-// shop itself.
-const TAGGED_SOURCES = new Map([["reddit", "reddit.com"]]);
+// posts' ?utm_source=reddit, the Instagram and Threads profile links) wins,
+// because the apps and many browsers send no referrer; otherwise it is the
+// referring site, unless that is the shop itself. "ig" is the tag Instagram
+// puts on profile links by itself.
+const TAGGED_SOURCES = new Map([
+  ["reddit", "reddit.com"],
+  ["instagram", "instagram.com"],
+  ["ig", "instagram.com"],
+  ["threads", "threads.com"],
+]);
 
 export function landingReferrer(
   search: string,
@@ -86,11 +92,12 @@ export function landingReferrer(
 }
 
 // Which post a landing visit came from: the utm_campaign its links carry
-// (reddit_posts.tag). Read only beside a source tag this shop writes, so
-// other people's campaign names are never stored.
+// (reddit_posts.tag). Read only beside the Reddit source tag: the per-post
+// report counts every visit with a campaign as a Reddit one, and other
+// people's campaign names are never stored.
 export function landingCampaign(search: string): string | undefined {
   const params = new URLSearchParams(search);
-  if (!TAGGED_SOURCES.has(params.get("utm_source")?.toLowerCase() ?? "")) return undefined;
+  if (params.get("utm_source")?.toLowerCase() !== "reddit") return undefined;
   const campaign = params.get("utm_campaign")?.toLowerCase();
   return campaign && CAMPAIGN_RE.test(campaign) ? campaign : undefined;
 }
