@@ -2,7 +2,7 @@
 
 How the admin builds Reddit sale posts, how a post holds its prices, and how shop visits are recorded, attributed to posts and kept free of the shop's own browsing.
 
-Last checked against the code: 2026-12-12 (main at PR #246, plus picks and titles from clicks)
+Last checked against the code: 2026-12-28 (Instagram and Threads source tags)
 
 ## What the generator does
 
@@ -100,7 +100,8 @@ What is exempt:
 
 - The session is a random UUID kept in `localStorage` as `cr_session_id`. There is no account and no tracking cookie.
 - A page load sends `{ event: "visit", session_id, path, record_id, referrer_host, campaign }`. `path` is stored under the `/records` namespace on every host. Each path is sent once per page load. Review pages are not tracked, and the tracker is mounted by the shop layout only.
-- Only the landing page of a page load carries `referrer_host` and `campaign`. `landingReferrer()` stores `reddit.com` when the URL has `utm_source=reddit` (the Reddit app and many browsers send no referrer), otherwise the referring host unless it is the shop itself. `landingCampaign()` reads `utm_campaign` only beside a source tag the shop writes, so other people's campaign names are never stored.
+- Only the landing page of a page load carries `referrer_host` and `campaign`. `landingReferrer()` stores a tagged link's site (`TAGGED_SOURCES` in `lib/track.ts`: `reddit`, `instagram`, `threads`, and `ig`, which Instagram adds by itself), because the apps and many browsers send no referrer, otherwise the referring host unless it is the shop itself. `landingCampaign()` reads `utm_campaign` only beside `utm_source=reddit`, so other people's campaign names are never stored.
+- The Instagram and Threads profiles use the plain `https://curiouserrecords.com`, because both apps show the whole address. Instagram's own `ig` tag or the referrer names the source. Use `?utm_source=instagram` or `?utm_source=threads` where the address is not shown, such as a Story link sticker with its own text.
 - A click sends `{ record_id, event, session_id }` where `event` is `photo_open`, `discogs_click`, `bundle_add` or `buy_request`. Repeats within a page load are suppressed, except `buy_request`. Hits go by `navigator.sendBeacon`, with a `fetch` keepalive fallback.
 
 **On the server** (`app/api/track/route.ts`, `lib/track.ts`, `lib/track-db.ts`):
@@ -162,7 +163,7 @@ Local development uses the production database, so prefer tests to clicks.
 
 ## Decisions
 
-- **Links carry their own source and campaign** because the Reddit app and many browsers send no referrer. A campaign is read only beside the shop's own source tag, so nothing a third party puts in a URL is stored.
+- **Links carry their own source and campaign** because the Reddit app and many browsers send no referrer. A campaign is read only beside the Reddit source tag, because the per-post report counts every visit with a campaign as a Reddit one.
 - **The tag is made in the browser before the save**, since it has to be in the links before the row exists. It cannot be the row id.
 - **The opt-out is a server-set cookie on the shop host**, because a flag set on the admin's host can never be read by the shop.
 - **Tracking never shows a shopper an error.** Limits drop hits silently and the route answers 204. The route is the only writer, and the visitor hash lives in a separate counter table that cleans itself.
