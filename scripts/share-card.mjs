@@ -4,6 +4,7 @@
 // on black or white depending on the app.
 //
 // Re-run after changing the art or the words:  node scripts/share-card.mjs
+// then bump the ?v= number on SHARE_CARD in app/(shop)/layout.tsx.
 //
 // Why a script and not an opengraph-image.tsx route: the card is the same for
 // every page that uses it, so there is nothing to render per request, and a
@@ -38,7 +39,9 @@ const GOLD = "#cbab6c"; // --color-accent-2-400
 const GOLD_SOFT = "#e0c796"; // --color-accent-2-300
 
 const TITLE = "Curiouser Records";
-const TAGLINE = "Used vinyl from Phoenix, AZ — graded, packed and shipped by hand";
+// Two sentences, one per line. Each is its own block so the break always
+// falls between them; left to wrap, "Graded," ends up on the first line.
+const TAGLINE = ["Used vinyl from Phoenix, AZ.", "Graded, packed and shipped by hand."];
 const DOMAIN = "curiouserrecords.com";
 
 // Layout: emblem on the left over the open sky, words in a column to its right.
@@ -173,8 +176,17 @@ const words = h(
     h("img", { src: ornament, width: ORN_W, height: 20, style: { margin: "30px 0 28px" } }),
     h(
       "div",
-      { style: { fontSize: 38, lineHeight: 1.22, fontStyle: "italic", color: GOLD_SOFT } },
-      TAGLINE,
+      {
+        style: {
+          display: "flex",
+          flexDirection: "column",
+          fontSize: 38,
+          lineHeight: 1.22,
+          fontStyle: "italic",
+          color: GOLD_SOFT,
+        },
+      },
+      ...TAGLINE.map((line) => h("div", { key: line }, line)),
     ),
   ),
   h(
