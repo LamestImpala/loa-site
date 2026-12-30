@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-21 (the page's `gtin` goes through `validGtin()`)
+Last checked against the code: 2026-12-30 (the footer links the shop's Instagram)
 
 ## 1. What the storefront is
 
@@ -241,6 +241,7 @@ Source art is in `assets/brand-source/`: `curiouser-engraved-logo.png`, `celesti
 
 - Use `SectionLink` for jumps within a shop page. It scrolls without adding a hash entry so Back can restore the catalog where the buyer left it. The href still works in a new tab or before hydration. Give each target `tabIndex={-1}` so tabbing continues there after the jump.
 - The footer reserves the bundle bar's measured height because shipping text and actions can wrap. This replaces the space for the item buy bar while a bundle is present.
+- The shop's Instagram (`SELLER_INFO.instagramUrl` in `lib/records.ts`) is linked from the footer's contact line, so every shop page carries it, the 404 included, without another item in the nav. The Late Onset Audiophile site links its own account from `app/(loa)/`.
 
 - One table for all item kinds: a poster or amplifier flows through the same bundle, request and page code as a record.
 - Client-side filtering over the full list: the server sends the listed catalog once, so filters are instant and live in the URL.

@@ -121,6 +121,7 @@ export type SellerInfo = {
   pageTitle: string;
   redditUsername: string;
   contactEmail: string;
+  instagramUrl: string;
   location: string;
   contact: string;
   payment: string;
@@ -144,6 +145,7 @@ export const SELLER_INFO: SellerInfo = {
   pageTitle: "Records for Sale",
   redditUsername: "ShroomHog", // shown on the page and used for "Request to buy" links
   contactEmail: CONTACT_EMAIL, // the shop's mailbox; replies land in /admin
+  instagramUrl: "https://www.instagram.com/curiouser_records/", // the shop's own, not Late Onset Audiophile's
   location: "Phoenix, AZ",
   contact: "Request to buy by email or Reddit DM. First come, first served.",
   payment: `PayPal Goods & Services (invoice sent after claim). I cover the fee. ${SHIP_TO_RULE}`,
