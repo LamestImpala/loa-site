@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { ShopFrame } from "./shop-frame";
 
+// The ?v= number is bumped whenever the picture changes, so apps that keep
+// link previews by image address fetch the new one.
 const SHARE_CARD = {
-  url: "/images/brand/share-card.jpg",
+  url: "/images/brand/share-card.jpg?v=2",
   width: 1200,
   height: 630,
   alt: "Curiouser Records: the engraved White Rabbit emblem over a celestial engraving: used vinyl from Phoenix, AZ",
