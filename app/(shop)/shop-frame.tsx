@@ -184,6 +184,15 @@ export async function ShopFrame({
             <a href={`mailto:${SELLER_INFO.contactEmail}`}>
               {SELLER_INFO.contactEmail}
             </a>{" "}
+            ·{" "}
+            <a
+              href={SELLER_INFO.instagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Instagram: Curiouser Records (opens in a new tab)"
+            >
+              Instagram
+            </a>{" "}
             · © {new Date().getFullYear()}
           </p>
         </div>
