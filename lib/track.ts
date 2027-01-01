@@ -66,6 +66,17 @@ export function parseTrackBody(body: unknown): TrackHit | null {
   };
 }
 
+// A full-list Reddit post has a link on every row and has to stay under
+// Reddit's length limit, so its links carry the post's tag alone
+// ("?r=0101-k3f9", written by lib/admin/reddit.ts). Only the exact shape of
+// a tag counts; any other r= is ignored.
+const SHORT_TAG_RE = /^\d{4}-[a-z0-9]{4}$/;
+
+function shortPostTag(params: URLSearchParams): string | undefined {
+  const tag = params.get("r")?.toLowerCase();
+  return tag && SHORT_TAG_RE.test(tag) ? tag : undefined;
+}
+
 // Where a landing visit came from, as a host. A tagged link (the Reddit
 // posts' ?utm_source=reddit, or an Instagram or Threads link) wins,
 // because the apps and many browsers send no referrer; otherwise it is the
@@ -83,7 +94,10 @@ export function landingReferrer(
   referrer: string,
   ownHost: string
 ): string | undefined {
-  const tag = new URLSearchParams(search).get("utm_source")?.toLowerCase();
+  const params = new URLSearchParams(search);
+  const tag =
+    params.get("utm_source")?.toLowerCase() ??
+    (shortPostTag(params) ? "reddit" : undefined);
   const tagged = tag ? TAGGED_SOURCES.get(tag) : undefined;
   if (tagged) return tagged;
   if (!referrer) return undefined;
@@ -92,12 +106,14 @@ export function landingReferrer(
 }
 
 // Which post a landing visit came from: the utm_campaign its links carry
-// (reddit_posts.tag). Read only beside the Reddit source tag: the per-post
+// (reddit_posts.tag), or the short form above. Read only beside the Reddit source tag: the per-post
 // report counts every visit with a campaign as a Reddit one, and other
 // people's campaign names are never stored.
 export function landingCampaign(search: string): string | undefined {
   const params = new URLSearchParams(search);
-  if (params.get("utm_source")?.toLowerCase() !== "reddit") return undefined;
+  const source = params.get("utm_source")?.toLowerCase();
+  if (source === undefined) return shortPostTag(params);
+  if (source !== "reddit") return undefined;
   const campaign = params.get("utm_campaign")?.toLowerCase();
   return campaign && CAMPAIGN_RE.test(campaign) ? campaign : undefined;
 }

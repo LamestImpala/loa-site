@@ -69,6 +69,11 @@ export function recordPath(r: Pick<DbRecord, "id" | "artist" | "title">) {
   return slug ? `/r/${r.id}-${slug}` : `/r/${r.id}`;
 }
 
+// The same page without the words, for links where length counts (the rows
+// of a full-list Reddit post). It renders in place, see isItemAddress in
+// items.ts.
+export const recordShortPath = (r: Pick<DbRecord, "id">) => `/r/${r.id}`;
+
 // Leading id of a "/r/<id>-<slug>" segment, or null when there isn't one.
 export function idFromSlug(segment: string): number | null {
   const m = segment.match(/^(\d+)(?:-|$)/);

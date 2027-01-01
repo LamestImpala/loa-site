@@ -1,7 +1,7 @@
 import type { DbRecord, RedditPost } from "../supabase.ts";
 import { FREE_SHIPPING_MIN, SELLER_INFO } from "../records.ts";
 import { kindOf } from "../items.ts";
-import { cleanDiscogsName, recordPath, splitPressing } from "../record-info.ts";
+import { cleanDiscogsName, recordPath, recordShortPath, splitPressing } from "../record-info.ts";
 import { discColourLines } from "../disc-style.ts";
 import { reserved } from "./records.ts";
 import { DEAL_MIN_RECORDS, DEAL_PERCENT, type BundleDeal } from "../bundle-deal.ts";
@@ -49,6 +49,12 @@ const shopLink = (tag: PostTag) =>
   `[curiouserrecords.com](${SHOP_URL}/?${linkQuery(tag)})`;
 const shopRecordUrl = (r: DbRecord, tag: PostTag) =>
   `${SHOP_URL}${recordPath(r)}?${linkQuery(tag)}`;
+// The full list has a link on every row, and with the address above it runs
+// into Reddit's length limit. Its rows use the record's short address and
+// carry the post's tag alone ("/r/580?r=0101-k3f9"), which lib/track.ts
+// reads as a Reddit visit from that post.
+const shortRecordUrl = (r: DbRecord, tag: PostTag) =>
+  `${SHOP_URL}${recordShortPath(r)}?${tag ? `r=${tag}` : linkQuery(tag)}`;
 
 // A new post's tag: the day it was copied plus four random characters
 // ("1206-k3f9"), since one day can see several copies. It is in the links
@@ -90,8 +96,8 @@ const sellerLines = () => [
   "",
 ];
 
-// The price hold: a weekly post promises its prices for PRICE_HOLD_DAYS.
-// The post row carries hold_until; while it runs (and the post is not
+// The price hold: a weekly or full-list post promises its prices for
+// PRICE_HOLD_DAYS. The post row carries hold_until; while it runs (and the post is not
 // retired) the daily price run, the Pricing page and the Catalog's price
 // field all leave those records' prices alone. Retiring the post, or
 // releasing the hold by hand, lets them move again.
@@ -259,32 +265,47 @@ export const forSaleOnShop = (r: DbRecord, now: number = Date.now()) =>
 // " (2)" label suffixes.
 const fullPressing = (r: DbRecord) => cell(cleanDiscogsName(r.pressing));
 
+const FULL_TABLE_HEADER = [
+  "| Artist | Title | Price | Pressing | Media | Sleeve | Notes |",
+  "|---|---|---|---|---|---|---|",
+];
+
+// Sold rows (update and retire bodies) are struck through, price hidden.
+function fullRow(r: DbRecord, tag: PostTag) {
+  const rest = `${fullPressing(r)} | ${cell(r.media)} | ${cell(r.sleeve)} | ${cell(r.notes)} |`;
+  return r.sold
+    ? `| ~~${artistName(r)}~~ | ~~${cell(r.title)}~~ | **SOLD** | ${rest}`
+    : `| ${artistName(r)} | ${titleLink(r, shortRecordUrl(r, tag))} | $${r.price} | ${rest}`;
+}
+
 export function redditMarkdown(
   records: DbRecord[],
   now: number = Date.now(),
-  tag?: PostTag
+  tag?: PostTag,
+  hold?: { until: string; timeZone?: string }
 ) {
   const list = records
     .filter((r) => offerable(r, now))
     .sort(byArtistTitle);
-  const rows = list.map((r) => {
-    const title = r.photos
-      ? `[${cell(r.title)}](${r.photos.trim()})`
-      : cell(r.title);
-    return `| ${artistName(r)} | ${title} | $${r.price} | ${fullPressing(r)} | ${cell(r.media)} | ${cell(r.sleeve)} | ${cell(r.notes)} |`;
-  });
   const series = topCollections(list, 3);
   const title = `[For Sale] ${list.length} vinyl records from a collection sale, audiophile pressings${series.length ? ` (${series.join(", ")})` : ""}, PayPal G&S`;
   return [
     title,
     "",
-    `**${SELLER_INFO.pageTitle}.** Browse everything at ${shopLink(tag)}`,
+    `**${SELLER_INFO.pageTitle}.** Browse everything at ${shopLink(tag)}. Tap a title for its page.`,
     "",
+    ...(hold
+      ? holdLines(
+          { hold_until: hold.until, retired_at: null },
+          now,
+          tag,
+          hold.timeZone
+        )
+      : []),
     ...REDDIT_CARE,
     ...sellerLines(),
-    "| Artist | Title | Price | Pressing | Media | Sleeve | Notes |",
-    "|---|---|---|---|---|---|---|",
-    ...rows,
+    ...FULL_TABLE_HEADER,
+    ...list.map((r) => fullRow(r, tag)),
     "",
     howToBuy(tag),
   ].join("\n");
@@ -350,13 +371,13 @@ const weeklyCells = (r: DbRecord) =>
 
 // Square brackets in a title ("[Deluxe]") would end the link text early. A
 // record hidden since it was posted has no shop page to link to.
-const shopTitleLink = (r: DbRecord, tag: PostTag) =>
+const titleLink = (r: DbRecord, url: string) =>
   r.listed
-    ? `[${cell(r.title).replace(/[\[\]]/g, "\\$&")}](${shopRecordUrl(r, tag)})`
+    ? `[${cell(r.title).replace(/[\[\]]/g, "\\$&")}](${url})`
     : cell(r.title);
 
 const weeklyRow = (r: DbRecord, tag: PostTag) =>
-  `| ${artistName(r)} | ${shopTitleLink(r, tag)} | $${r.price} | ${weeklyCells(r)}`;
+  `| ${artistName(r)} | ${titleLink(r, shopRecordUrl(r, tag))} | $${r.price} | ${weeklyCells(r)}`;
 
 const REDDIT_TABLE_HEADER = [
   "| Artist | Title | Price | Grade (M/S) | Color | Pressing |",
@@ -478,26 +499,35 @@ const updateRow = (r: DbRecord, tag: PostTag) =>
     ? `| ~~${artistName(r)}~~ | ~~${cell(r.title)}~~ | **SOLD** | ${weeklyCells(r)}`
     : weeklyRow(r, tag);
 
-// Body-only refresh of the live weekly post (Reddit titles can't be edited,
-// so there's no title line — paste this over the existing post body). When
+// The table of an already posted list. Full lists keep their wide
+// seven-column table; weekly posts keep the compact one.
+const postedTable = (list: DbRecord[], full: boolean, tag: PostTag) =>
+  full
+    ? [...FULL_TABLE_HEADER, ...list.map((r) => fullRow(r, tag))]
+    : [...REDDIT_TABLE_HEADER, ...list.map((r) => updateRow(r, tag))];
+
+// Body-only refresh of a live post, in the table shape it was posted in
+// (Reddit titles can't be edited, so there's no title line — paste this over the existing post body). When
 // the post carries a price hold, the body keeps the promise while it runs
 // and says so once it has ended. Its links keep the post's own tag.
 export function redditUpdateMarkdown(
   posted: DbRecord[],
-  post?: PostHold & Pick<RedditPost, "tag"> & Partial<Pick<RedditPost, "body">>,
+  post?: PostHold &
+    Pick<RedditPost, "tag"> &
+    Partial<Pick<RedditPost, "body" | "kind">>,
   opts: { now?: number; timeZone?: string; deal?: BundleDeal | null } = {}
 ) {
   const tag = post?.tag;
   const now = opts.now ?? Date.now();
   const list = [...posted].sort(byArtistTitle);
+  const full = post?.kind === "full";
   const openCount = list.filter((r) => !r.sold).length;
   return [
-    `**Weekly update:** ${openCount} of ${list.length} still available. Browse everything at ${shopLink(tag)}`,
+    `**${full ? "Update" : "Weekly update"}:** ${openCount} of ${list.length} still available. Browse everything at ${shopLink(tag)}`,
     "",
     ...dealLines(dealForPost(opts.deal, now), now, post?.body),
     ...holdLines(post, now, tag, opts.timeZone),
-    ...REDDIT_TABLE_HEADER,
-    ...list.map((r) => updateRow(r, tag)),
+    ...postedTable(list, full, tag),
     "",
     ...REDDIT_CARE,
     ...sellerLines(),
@@ -520,30 +550,12 @@ export function redditStaleMarkdown(
 ) {
   const tag = post.tag;
   const list = [...posted].sort(byArtistTitle);
-  // Full-catalog posts use the wide 7-column table; weekly posts and their
-  // updates use the compact weekly columns — match whichever was posted.
-  const fullRow = (r: DbRecord) => {
-    const title = r.photos
-      ? `[${cell(r.title)}](${r.photos.trim()})`
-      : cell(r.title);
-    return r.sold
-      ? `| ~~${artistName(r)}~~ | ~~${title}~~ | **SOLD** | ${fullPressing(r)} | ${cell(r.media)} | ${cell(r.sleeve)} | ${cell(r.notes)} |`
-      : `| ${artistName(r)} | ${title} | $${r.price} | ${fullPressing(r)} | ${cell(r.media)} | ${cell(r.sleeve)} | ${cell(r.notes)} |`;
-  };
-  const table =
-    post.kind === "full"
-      ? [
-          "| Artist | Title | Price | Pressing | Media | Sleeve | Notes |",
-          "|---|---|---|---|---|---|---|",
-          ...list.map(fullRow),
-        ]
-      : [...REDDIT_TABLE_HEADER, ...list.map((r) => updateRow(r, tag))];
   return [
     `**⚠️ This post is outdated${
       post.hold_until ? " and its prices are no longer held" : ""
     }. See my [newest post](${newestUrl}) for current availability, or browse everything at ${shopLink(tag)}.**`,
     "",
-    ...table,
+    ...postedTable(list, post.kind === "full", tag),
     "",
     ...REDDIT_CARE,
     ...sellerLines(),

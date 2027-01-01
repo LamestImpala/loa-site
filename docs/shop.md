@@ -2,7 +2,7 @@
 
 How the public shop (catalog, item pages, disc artwork, 3D crate, styling, caching, feed) is built, for anyone editing `app/(shop)/`.
 
-Last checked against the code: 2026-12-21 (the page's `gtin` goes through `validGtin()`)
+Last checked against the code: 2027-01-01 (bare-id item addresses)
 
 ## 1. What the storefront is
 
@@ -96,7 +96,7 @@ The storefront's own filtering lives in `lib/record-info.ts` and `records/record
 - Data loading (`loadItem`): `getListedItem(id)` fetches the one item with `PAGE_COLUMNS`; the rest of the shelf comes from `getListedItems(POOL_COLUMNS)`. Do not fetch the pool with `PAGE_COLUMNS`: every tracklist in the shop is most of that query's weight. The loaders are wrapped in React `cache()`, so `generateMetadata` and the page share one query.
 - Bundle candidates go to the browser inside the page, so `forBundle()` trims them to `BUNDLE_FIELDS`. Add a field there only if the bundle UI reads it.
 - Every column in `LIST_COLUMNS` or `PAGE_COLUMNS` must be granted to the anon role in a migration or the whole query fails. Newer optional columns (`disc_colors`, `top_shelf`, and `disc_formats` for the catalog) are read in their own queries that return empty on error.
-- One URL per item: `idFromSlug` reads the leading id; a stale slug or the wrong kind prefix gets `permanentRedirect` to `itemPath(r)`. A missing or unlisted item calls `notFound()` (`records/not-found.tsx`).
+- One URL per item: `idFromSlug` reads the leading id; a stale slug or the wrong kind prefix gets `permanentRedirect` to `itemPath(r)`. The bare id (`/r/580`) is the exception (`isItemAddress()` in `lib/items.ts`): it serves the page in place, with the full address as its canonical link, so the post tag on a full-list Reddit link reaches the visit tracker. A missing or unlisted item calls `notFound()` (`records/not-found.tsx`).
 - Layout (`.rp-top`): three grid cells, the name (`.rp-head`), the cover (`.rp-gallery`) and everything else (`.rp-info`). On wide screens the cover is a sticky left column beside the other two. At 760px and under they stack name, cover, rest, so the first screen of a phone says which record it is. The name comes first in the HTML at every width.
 - Buy box (`RecordBuyBox`): three states, sold, on hold (`HeldRequest`), or buyable. The bundle lives in `localStorage` (`cr_bundle`, `useBundle` in `shop-ui.tsx`) and is shared across pages and tabs; sold and held items fall out of it.
 - Weekend bundle deal (rules in `docs/orders-and-shipping.md`): the shop frame reads `settings.bundle_deal` and hands it down by context (`bundle-deal.tsx`). Whether it is on is decided in the browser from today's date in Phoenix, checked once a minute, so a cached page stops offering it at midnight; the server render never shows it. The bundle bar's total and note, and the bundle buy sheet's total, deal line and nudge, come from `bundleBreakdown(items, 0, dealOn)` and `bundleBarNote()`. A single-record sheet never gets it.

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   bundleKindSummary,
+  isItemAddress,
   itemPath,
   itemSpecLine,
   itemSpecShort,
@@ -19,6 +20,17 @@ test("kindOf: rows without a kind are records", () => {
   assert.equal(kindOf({}), "record");
   assert.equal(kindOf({ kind: null }), "record");
   assert.equal(kindOf({ kind: "poster" }), "poster");
+});
+
+test("isItemAddress: the full path or the bare id, nothing else", () => {
+  const r = rec({ id: 7, artist: "Black Pumas", title: "Chronicles" });
+  assert.equal(isItemAddress("record", "7-black-pumas-chronicles", r), true);
+  assert.equal(isItemAddress("record", "7", r), true);
+  assert.equal(isItemAddress("record", "7-old-name", r), false);
+  assert.equal(isItemAddress("record", "07", r), false);
+  const p = poster({ id: 8, title: "Wrigley Night 1" });
+  assert.equal(isItemAddress("record", "8", p), false);
+  assert.equal(isItemAddress("poster", "8", p), true);
 });
 
 test("itemPath: records keep /r/, posters get /p/, gear /e/", () => {

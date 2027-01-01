@@ -2,7 +2,7 @@
 
 How the admin builds Reddit sale posts, how a post holds its prices, and how shop visits are recorded, attributed to posts and kept free of the shop's own browsing.
 
-Last checked against the code: 2026-12-28 (Instagram and Threads source tags)
+Last checked against the code: 2027-01-01 (full-list price hold and short links)
 
 ## What the generator does
 
@@ -10,8 +10,8 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 
 | Body | Function | What it is |
 |---|---|---|
-| Weekly post | `redditWeeklyMarkdown` | A hand-picked set of records. The only kind that holds prices. |
-| Full-list post | `redditMarkdown` | Every offerable record in one table. No price hold. |
+| Weekly post | `redditWeeklyMarkdown` | A hand-picked set of records. Holds their prices. |
+| Full-list post | `redditMarkdown` | Every offerable record in one table. Holds all of their prices. |
 | Update | `redditUpdateMarkdown` | Body-only refresh of a posted set, sold rows struck through. No title line, because a Reddit title cannot be edited. |
 | Retire | `redditStaleMarkdown` | The old table under a banner that points to the newest post. Copying it stamps `retired_at`. |
 
@@ -46,14 +46,15 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 
 ### Full-list, update and retire bodies
 
-- **Full-list:** title `[For Sale] N vinyl records from a collection sale, audiophile pressings (<three biggest series>), PayPal G&S`. Table `| Artist | Title | Price | Pressing | Media | Sleeve | Notes |` with the whole pressing line. Here the title cell links to the record's photo album (`photos`) when it has one, not to the shop page.
-- **Update:** opens with `**Weekly update:** X of Y still available` and the shop link. A sold row has its artist and title struck through and `**SOLD**` in place of the price. It repeats the bundle deal line while the deal is still on. Once it is over, a post whose archived body carried the deal gets `**The bundle deal has ended.** Free shipping on 3 or more records still applies.` instead.
+- **Full-list:** title `[For Sale] N vinyl records from a collection sale, audiophile pressings (<three biggest series>), PayPal G&S`. Table `| Artist | Title | Price | Pressing | Media | Sleeve | Notes |` with the whole pressing line. The hold line sits above it. The title cell links to the record's shop page through a short link (below).
+- **Update:** opens with `**Weekly update:** X of Y still available` (`**Update:**` for a full-list post) and the shop link, and keeps the table shape of its post. A sold row has its artist and title struck through and `**SOLD**` in place of the price. It repeats the bundle deal line while the deal is still on. Once it is over, a post whose archived body carried the deal gets `**The bundle deal has ended.** Free shipping on 3 or more records still applies.` instead.
 - **Retire:** uses the table shape of the post it replaces (seven columns for a full-list post, the weekly columns otherwise) and says the prices are no longer held when the post had a hold.
 
 ### Where links point, and the campaign tag
 
 - In a weekly post every link goes to the shop (a test checks that none points at Discogs). Record titles link to `https://curiouserrecords.com/r/<id>-<slug>`; the other links go to the shop home page.
-- Every shop link carries `utm_source=reddit`. When the post has a tag it also carries `utm_campaign=<tag>`.
+- **Full-list rows use a short link,** `https://curiouserrecords.com/r/<id>?r=<tag>`, in the update and retire bodies too. `lib/track.ts` reads an `r` that has the shape of a tag as Reddit plus that campaign. The bare-id page is served without a redirect (`docs/shop.md`), because a redirect would drop the tag. A post with no tag gets `/r/<id>?utm_source=reddit`.
+- Every other shop link carries `utm_source=reddit`. When the post has a tag it also carries `utm_campaign=<tag>`.
 - `newPostTag()` builds the tag when a full or weekly post is copied: the local month and day plus four random characters, for example `1206-k3f9`. It is stored in `reddit_posts.tag` (unique, `^[a-z0-9-]{1,40}$`, migration `20261206_reddit_post_tags.sql`).
 - An update or retire body reuses its post's tag in the links. The update's own archive row has no tag. Posts copied before tags existed have none, and their links carry only `utm_source`.
 
@@ -68,14 +69,14 @@ The app never posts to Reddit. `/admin/reddit` (`app/admin/reddit/page.tsx`, whi
 
 - **Left out:** `offerable()` decides what a post may list: `kind` is `record` (no posters or equipment), listed, not sold, not held for a buyer or on a live invoice, and not Top Shelf. "Copy weekly post" drops picks that stopped being offerable and says how many.
 - **Title limit:** `REDDIT_TITLE_LIMIT` is 300 characters. The title drops headliners one at a time until it fits.
-- **Body limit:** `REDDIT_BODY_LIMIT` is 40,000 characters. The page shows an error when a copied weekly or full-list body is longer. It does not trim; the list has to be shortened by hand.
+- **Body limit:** `REDDIT_BODY_LIMIT` is 40,000 characters. The page shows the full list's record count and size before copying, and refuses to copy or save one that is too long, so no hold starts. A weekly or update body that is too long is copied with an error. Nothing is trimmed; the list has to be shortened by hand.
 
 ## Price hold
 
-- **How:** copying a weekly post saves `hold_until` on its `reddit_posts` row (migration `20261118_reddit_post_price_hold.sql`). The hold covers the row's `record_ids`. There is no per-record column.
+- **How:** copying a weekly or full-list post saves `hold_until` on its `reddit_posts` row (migration `20261118_reddit_post_price_hold.sql`). The hold covers the row's `record_ids`. There is no per-record column.
 - **How long:** `PRICE_HOLD_DAYS` is 7. `holdEnd()` returns 23:59:59 seven days after the copy, in the local time of the browser that copied it. The post names that date and says prices may change after it.
 - **Active when** `hold_until` is in the future and `retired_at` is null (`postHoldActive`). When two posts hold the same record the later date wins (`heldPrices`).
-- **It ends** on its date, when the retire body is copied, when "Release price hold" is confirmed (sets `hold_until` to now), or when a newer weekly copy replaces earlier weekly copies that never had a URL saved.
+- **It ends** on its date, when the retire body is copied, when "Release price hold" is confirmed (sets `hold_until` to now), or when a newer copy replaces earlier copies of the same kind that never had a URL saved. The notice after copying a full list also has a "Release hold" button, for a copy made by mistake.
 - **If the archive insert fails** there is no hold, and the page says so.
 
 Who respects it:
@@ -88,7 +89,7 @@ Who respects it:
 
 What is exempt:
 
-- Full-list posts and update rows carry no hold, and every record outside a holding post can be repriced freely.
+- Update rows carry no hold of their own, and every record outside a holding post can be repriced freely.
 - A price agreed for one sale (`negotiated_price`) is a separate column and is not blocked.
 - Nothing in the database enforces the hold. SQL, or a new code path that writes `records.price`, has to check `reddit_posts` itself.
 
@@ -100,7 +101,7 @@ What is exempt:
 
 - The session is a random UUID kept in `localStorage` as `cr_session_id`. There is no account and no tracking cookie.
 - A page load sends `{ event: "visit", session_id, path, record_id, referrer_host, campaign }`. `path` is stored under the `/records` namespace on every host. Each path is sent once per page load. Review pages are not tracked, and the tracker is mounted by the shop layout only.
-- Only the landing page of a page load carries `referrer_host` and `campaign`. `landingReferrer()` stores a tagged link's site (`TAGGED_SOURCES` in `lib/track.ts`: `reddit`, `instagram`, `threads`, and `ig`, which Instagram adds by itself), because the apps and many browsers send no referrer, otherwise the referring host unless it is the shop itself. `landingCampaign()` reads `utm_campaign` only beside `utm_source=reddit`, so other people's campaign names are never stored.
+- Only the landing page of a page load carries `referrer_host` and `campaign`. `landingReferrer()` stores a tagged link's site (`TAGGED_SOURCES` in `lib/track.ts`: `reddit`, `instagram`, `threads`, and `ig`, which Instagram adds by itself), because the apps and many browsers send no referrer, otherwise the referring host unless it is the shop itself. `landingCampaign()` reads `utm_campaign` only beside `utm_source=reddit`, or the short `r=<tag>`, so other people's campaign names are never stored.
 - The Instagram and Threads profiles use the plain `https://curiouserrecords.com`, because both apps show the whole address. Instagram's own `ig` tag or the referrer names the source. Use `?utm_source=instagram` or `?utm_source=threads` where the address is not shown, such as a Story link sticker with its own text.
 - A click sends `{ record_id, event, session_id }` where `event` is `photo_open`, `discogs_click`, `bundle_add` or `buy_request`. Repeats within a page load are suppressed, except `buy_request`. Hits go by `navigator.sendBeacon`, with a `fetch` keepalive fallback.
 
@@ -157,7 +158,7 @@ Local development uses the production database, so prefer tests to clicks.
 - **Run the unit tests** (`npm test`). Post text, picks and holds: `lib/admin/reddit.test.ts`. Report and recent clicks: `lib/admin/reddit-report.test.ts`. Hit shapes and landing tags: `lib/track.test.ts`. Saving, limits and expiry against a fake client: `lib/track-db.test.ts`. Opt-out: `lib/no-track.test.ts`. Run-side hold: `scripts/price-run.test.mjs`.
 - **Generators are pure.** Build records with `rec()` from `lib/admin/fixtures.ts` and pass a fixed `now`, `timeZone` and `random`.
 - **`/api/track` locally:** the save needs `SUPABASE_SERVICE_ROLE_KEY`. Without it the route still answers 204 and nothing is saved. With it, local browsing writes real rows, so first open `/api/count-me?set=off` on the local shop host (the cookie is per host). A malformed body is answered 400 before any database call.
-- **Do not click on `/admin/reddit` locally.** "Copy weekly post" inserts an archive row, starts a real price hold and overwrites `settings.reddit_post_records`. The other copy buttons, the URL boxes and "Release price hold" write too. Loading the page and reading the report only reads.
+- **Do not click on `/admin/reddit` locally.** "Copy weekly post" and "Copy full catalog table" insert an archive row and start a real price hold; the weekly one also overwrites `settings.reddit_post_records`. The other copy buttons, the URL boxes and "Release price hold" write too. Loading the page and reading the report only reads.
 - **Expiry:** `?dry=1` counts without deleting, but it is still a production job route. Ask the owner first.
 - There are no tests under `app/`, so the admin page's write path (archive, hold, release) is covered only through the pure functions it calls.
 
@@ -168,6 +169,8 @@ Local development uses the production database, so prefer tests to clicks.
 - **The opt-out is a server-set cookie on the shop host**, because a flag set on the admin's host can never be read by the shop.
 - **Tracking never shows a shopper an error.** Limits drop hits silently and the route answers 204. The route is the only writer, and the visitor hash lives in a separate counter table that cleans itself.
 - **The hold is stored on the post, not on each record**, so retiring or releasing one post frees all its prices at once.
+- **Full-list rows use short links** because a link with the full address and both tags on every row brought about 185 records to the edge of Reddit's length limit.
+- **An oversized full list is refused before it is saved,** since its hold would freeze every price for a post that cannot go up.
 - **Old posts are retired with a pointer, not removed**, and the archive keeps every copied body.
 - **The bundle deal is a term of sale in the post, not a price drop.** Listed prices in the table never change for it, and the line never mentions old prices or cuts. A deal title always carries its dates, because a Reddit title cannot be edited.
 - **A weekly post shows only the current price** and its rows link only to the shop; the shop page carries the Discogs link.
