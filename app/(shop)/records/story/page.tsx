@@ -155,8 +155,9 @@ export default function StoryPage() {
           <p>
             Turn to today. A lot of the bands I grew to love in my teenage
             years never had vinyl pressed because of the dying format. Now
-            those same albums are getting pressed by Rhino HiFi or another
-            company, or the artists just press their own records. Whenever I
+            those same bands are getting pressed, like Rhino putting
+            Ween&rsquo;s albums back out on vinyl, or they just press their
+            own records. Whenever I
             see a &rsquo;90s band re-press, it&rsquo;s an instant purchase for
             me. I want to hear it on my system and hold that artwork in my hand
             to relive my glory days.
