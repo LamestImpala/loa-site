@@ -4100,6 +4100,46 @@ html:has(.shop) {
   margin: var(--space-6) 0 0;
 }
 
+/* — /story: the owner's story, as running text with photos — */
+.shop-story {
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--color-neutral-800);
+}
+.shop .shop-story p {
+  margin: 0 0 var(--space-4);
+}
+.shop .shop-story p.shop-policy-end {
+  margin: var(--space-6) 0 0;
+}
+.shop .shop-story h2 {
+  font-size: 26px;
+  margin: var(--space-8) 0 var(--space-3);
+  color: var(--color-ink);
+}
+.shop img.shop-story-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: var(--space-6) 0;
+  border: 1px solid var(--color-divider);
+}
+/* The columns follow the two photos' shapes, so both end level. */
+.shop-story-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.333fr) minmax(0, 0.955fr);
+  gap: var(--space-3);
+  margin: var(--space-6) 0;
+}
+.shop .shop-story-pair img.shop-story-photo {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .shop-story-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* — the 404: on the sheet itself, under the emblem — */
 .shop-lost {
   display: flex;
