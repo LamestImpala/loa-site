@@ -145,6 +145,9 @@ export async function ShopFrame({
             <p>
               {SELLER_INFO.guarantee} <Link href="/returns">Return policy</Link>
             </p>
+            <p>
+              <Link href="/story">How I got into vinyl</Link>
+            </p>
           </div>
           <div className="shop-footer-grades">
             <div className="head">Grade cheat-sheet</div>
@@ -171,6 +174,7 @@ export async function ShopFrame({
               ...(emptyKinds.includes("gear")
                 ? []
                 : [{ href: "/equipment", label: "Equipment" }]),
+              { href: "/story", label: "My story" },
               { href: "/reviews", label: "Reviews" },
               { href: "/returns", label: "Returns" },
             ].map((l) => (
@@ -184,7 +188,7 @@ export async function ShopFrame({
             <a href={`mailto:${SELLER_INFO.contactEmail}`}>
               {SELLER_INFO.contactEmail}
             </a>{" "}
-            · © {new Date().getFullYear()}
+            · <a href={SELLER_INFO.instagramUrl}>Instagram</a> · © {new Date().getFullYear()}
           </p>
         </div>
       </footer>
