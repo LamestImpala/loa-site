@@ -493,6 +493,7 @@ html:has(.shop) {
 }
 .shop-nav-links a {
   position: relative;
+  white-space: nowrap;
   font-weight: 400;
   color: var(--color-neutral-800);
   padding-bottom: 4px;
@@ -3801,10 +3802,29 @@ html:has(.shop) {
     padding-left: calc(56px + var(--space-3));
   }
 }
-/* All four links (Records, Posters, Equipment, Reviews) don't fit beside
-   the indent on a narrow phone: start them at the edge instead. */
-@media (max-width: 440px) {
+/* With every section in stock there are five links (Records, Posters,
+   Equipment, Reviews, My story), too many for the emblem's line on a small
+   tablet too: they take their own row there as well. */
+@media (max-width: 760px) {
+  .shop-nav:has(.shop-nav-links > :nth-child(5)) {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+  .shop-nav-links:has(> :nth-child(5)) {
+    order: 3;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+/* Four or more links don't fit beside the indent on a phone, nor do three
+   on the narrowest: start them at the edge instead. */
+@media (max-width: 500px) {
   .shop-nav-links:has(> :nth-child(4)) {
+    padding-left: 0;
+  }
+}
+@media (max-width: 340px) {
+  .shop-nav-links {
     padding-left: 0;
   }
 }
@@ -4098,6 +4118,46 @@ html:has(.shop) {
 }
 .shop-policy-end {
   margin: var(--space-6) 0 0;
+}
+
+/* — /story: the owner's story, as running text with photos — */
+.shop-story {
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--color-neutral-800);
+}
+.shop .shop-story p {
+  margin: 0 0 var(--space-4);
+}
+.shop .shop-story p.shop-policy-end {
+  margin: var(--space-6) 0 0;
+}
+.shop .shop-story h2 {
+  font-size: 26px;
+  margin: var(--space-8) 0 var(--space-3);
+  color: var(--color-ink);
+}
+.shop img.shop-story-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: var(--space-6) 0;
+  border: 1px solid var(--color-divider);
+}
+/* The columns follow the two photos' shapes, so both end level. */
+.shop-story-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.333fr) minmax(0, 0.955fr);
+  gap: var(--space-3);
+  margin: var(--space-6) 0;
+}
+.shop .shop-story-pair img.shop-story-photo {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .shop-story-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* — the 404: on the sheet itself, under the emblem — */

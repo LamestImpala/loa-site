@@ -40,6 +40,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.6,
       },
       {
+        url: `https://${SHOP_HOST}/story`,
+        lastModified: new Date(),
+        changeFrequency: "yearly",
+        priority: 0.5,
+      },
+      {
         url: `https://${SHOP_HOST}/returns`,
         lastModified: new Date(),
         changeFrequency: "yearly",
