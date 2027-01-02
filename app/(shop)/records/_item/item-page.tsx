@@ -18,7 +18,7 @@ import {
 } from "@/lib/record-info";
 import {
   KIND_PLURALS,
-  KIND_PREFIX,
+  isItemAddress,
   itemName,
   itemPath,
   itemSpecShort,
@@ -335,9 +335,11 @@ export async function ItemPage({ kind, slug }: { kind: ItemKind; slug: string })
   ]);
   if (!r) notFound();
   // One URL per item: a stale slug, or the wrong kind's prefix, forwards
-  // to the real one.
-  const canonical = itemPath(r);
-  if (`/${KIND_PREFIX[kind]}/${slug}` !== canonical) permanentRedirect(canonical);
+  // to the real one. The bare id ("/r/580") is served as it is: Reddit
+  // posts link it to save length, and a redirect would drop the post's tag
+  // (this cached page can't read the query). The canonical link in the
+  // metadata names the full address for search engines.
+  if (!isItemAddress(kind, slug, r)) permanentRedirect(itemPath(r));
   const actualKind = kindOf(r);
 
   const records = items.filter((x) => kindOf(x) === "record");

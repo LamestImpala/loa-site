@@ -81,6 +81,20 @@ export function itemPath(r: Pick<DbRecord, "id" | "artist" | "title"> & Kinded) 
   return slug ? `/${prefix}/${r.id}-${slug}` : `/${prefix}/${r.id}`;
 }
 
+// Whether `slug` under `kind`'s prefix is an address the item's page serves:
+// its own path, or its bare id ("/r/580"). Anything else, such as a stale
+// slug or another kind's prefix, should redirect to itemPath.
+export function isItemAddress(
+  kind: ItemKind,
+  slug: string,
+  r: Pick<DbRecord, "id" | "artist" | "title"> & Kinded
+) {
+  return (
+    `/${KIND_PREFIX[kind]}/${slug}` === itemPath(r) ||
+    (kind === kindOf(r) && slug === String(r.id))
+  );
+}
+
 type ItemLike = Kinded & {
   pressing?: string | null;
   media?: string | null;

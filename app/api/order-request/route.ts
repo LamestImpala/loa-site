@@ -11,7 +11,8 @@ import {
 } from "@/lib/order-request";
 import { saveOrderRequest } from "@/lib/order-request-db";
 import { holdForRequest, type RequestHold } from "@/lib/order-request-hold";
-import { itemPath } from "@/lib/items";
+import { itemPath, kindOf } from "@/lib/items";
+import { recordShortPath } from "@/lib/record-info";
 import { clientIp, visitorHash, visitorSecret } from "@/lib/rate-limit";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { fetchShippingPause } from "@/lib/shipping-pause";
@@ -137,6 +138,9 @@ export async function POST(req: NextRequest) {
 function showHold(hold: RequestHold) {
   for (const path of ["/records", "/records/posters", "/records/equipment"]) revalidatePath(path);
   for (const r of hold.records) {
-    if (hold.heldIds.includes(r.id)) revalidatePath(`/records${itemPath(r)}`);
+    if (!hold.heldIds.includes(r.id)) continue;
+    revalidatePath(`/records${itemPath(r)}`);
+    // Full-list Reddit posts link records by bare id, a page of its own.
+    if (kindOf(r) === "record") revalidatePath(`/records${recordShortPath(r)}`);
   }
 }

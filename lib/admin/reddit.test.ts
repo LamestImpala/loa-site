@@ -36,6 +36,7 @@ import {
 import { DAY, iso, poster, rec } from "./fixtures.ts";
 import type { InterestMap, RecordInterest } from "./reddit-report.ts";
 import { INVOICE_HOLD_UNTIL } from "./records.ts";
+import { landingCampaign, landingReferrer } from "../track.ts";
 
 const NOW = Date.parse("2026-09-13T12:00:00Z");
 const lines = (md: string) => md.split("\n");
@@ -58,9 +59,9 @@ test("full-catalog post lists only listed, unsold, unheld records, alphabeticall
   ], NOW);
   const rows = tableRows(md);
   assert.equal(rows.length, 3);
-  assert.match(rows[0], /^\| Beatles \| Revolver \| \$30 \|/);
-  assert.match(rows[1], /^\| Fela \| Zombie \|/);
-  assert.match(rows[2], /^\| Zappa \| Hot Rats \|/);
+  assert.match(rows[0], /^\| Beatles \| \[Revolver\]\(.+\) \| \$30 \|/);
+  assert.match(rows[1], /^\| Fela \| \[Zombie\]/);
+  assert.match(rows[2], /^\| Zappa \| \[Hot Rats\]/);
   assert.equal(lines(md)[0], "[For Sale] 3 vinyl records from a collection sale, audiophile pressings, PayPal G&S");
   assert.ok(md.includes(SHOP_URL));
   assert.ok(md.includes(`bundles of ${FREE_SHIPPING_MIN}+ records`));
@@ -89,9 +90,10 @@ test("posters and equipment stay out of the vinyl post", () => {
   assert.ok(!md.includes("Wrigley"));
 });
 
-test("full-catalog cells escape pipes, collapse whitespace, and link photos", () => {
+test("full-catalog cells escape pipes, collapse whitespace, and link the shop page", () => {
   const md = redditMarkdown([
     rec({
+      id: 12,
       artist: "A | B",
       title: "Split\n  title",
       photos: " https://imgur.com/x ",
@@ -100,7 +102,7 @@ test("full-catalog cells escape pipes, collapse whitespace, and link photos", ()
   ]);
   const row = tableRows(md)[0];
   assert.ok(row.includes("| A \\| B |"));
-  assert.ok(row.includes("| [Split title](https://imgur.com/x) |"));
+  assert.ok(row.includes(`| [Split title](${SHOP_URL}/r/12?utm_source=reddit) |`));
   assert.ok(row.includes("| one\\|two |"));
   assert.equal(row.split(" | ").length, 7);
 });
@@ -279,7 +281,7 @@ test("retire body keeps the posted table shape under a pointer banner", () => {
   assert.ok(full.startsWith("**⚠️ This post is outdated. See my [newest post](https://reddit.com/new)"));
   assert.ok(full.includes("| Artist | Title | Price | Pressing | Media | Sleeve | Notes |"));
   assert.equal(tableRows(full)[1], "| ~~Zed~~ | ~~Title 1~~ | **SOLD** | 2020 · Label CAT-1 · US | NM | VG+ | n |");
-  assert.equal(tableRows(full)[0], "| Amy | Title 2 | $30 | 2020 · Label CAT-1 · US | NM | VG+ |  |");
+  assert.equal(tableRows(full)[0], `| Amy | [Title 2](${SHOP_URL}/r/2?utm_source=reddit) | $30 | 2020 · Label CAT-1 · US | NM | VG+ |  |`);
   assert.ok(weekly.includes("| Artist | Title | Price | Grade (M/S) | Color | Pressing |"));
   assert.equal(tableRows(weekly).length, 2);
   const held = redditStaleMarkdown({ ...post, kind: "weekly", hold_until: iso(NOW + DAY) }, posted, "https://reddit.com/new");
@@ -456,12 +458,14 @@ test("every shop link in a post carries its tag, and repastes keep it", () => {
     redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW }),
     redditUpdateMarkdown(picks, { ...post, tag: t }, { now: NOW + 30 * DAY }),
     redditStaleMarkdown({ ...post, tag: t }, picks, "https://reddit.com/new"),
+    redditUpdateMarkdown(picks, { ...post, kind: "full", tag: t }, { now: NOW }),
+    redditStaleMarkdown({ ...post, kind: "full", tag: t }, picks, "https://reddit.com/new"),
   ];
   const campaigns = (md: string) =>
     [...md.matchAll(/\]\(([^)]+)\)/g)]
       .map((m) => new URL(m[1]))
       .filter((u) => u.origin === SHOP_URL)
-      .map((u) => u.searchParams.get("utm_campaign"));
+      .map((u) => u.searchParams.get("utm_campaign") ?? u.searchParams.get("r"));
   for (const md of bodies(tag)) {
     assert.ok(campaigns(md).length >= 2);
     assert.ok(campaigns(md).every((c) => c === tag), md);
@@ -680,4 +684,60 @@ test("weekly title: two names by clicks, the third a record recent posts didn't 
   const byWant = `[For Sale] Supertramp - Breakfast In America, Soundgarden - Superunknown, Nine Inch Nails - The Downward Spiral (IVC) ${tail}`;
   assert.equal(title(), byWant);
   assert.equal(title(interestOf({ 1: {}, 2: {} })), byWant);
+});
+
+// --- the full list: price hold, short links, length ---
+
+test("full list states the price hold above the table, and only when it has one", () => {
+  const records = [rec({ id: 1, artist: "Can", title: "Tago Mago" })];
+  const md = redditMarkdown(records, NOW, "0913-k3f9", { until: HOLD, timeZone: "UTC" });
+  assert.match(md, /\*\*Prices held through Sunday, September 20\.\*\*/);
+  assert.ok(md.indexOf("**Prices held") < md.indexOf("| Artist"));
+  assert.ok(!redditMarkdown(records, NOW).includes("Prices held"));
+});
+
+test("full-list rows use short links that the visit tracker credits to the post", () => {
+  const tag = newPostTag();
+  const md = redditMarkdown([rec({ id: 580, artist: "Can", title: "Ege [Deluxe]" })], NOW, tag);
+  const row = tableRows(md)[0];
+  assert.ok(row.startsWith(`| Can | [Ege \\[Deluxe\\]](${SHOP_URL}/r/580?r=${tag}) | $30 |`), row);
+  const { search } = new URL(/\]\((https[^)]+)\)/.exec(row)![1]);
+  assert.equal(landingCampaign(search), tag);
+  assert.equal(landingReferrer(search, "", "curiouserrecords.com"), "reddit.com");
+});
+
+test("update body of a full list keeps its table, neutral wording and hold", () => {
+  const post = { kind: "full" as const, tag: "0913-k3f9", hold_until: HOLD, retired_at: null };
+  const posted = [
+    rec({ id: 1, artist: "A", title: "Here", notes: "Small split" }),
+    rec({ id: 2, artist: "B", title: "Gone", sold: true, price: 77 }),
+    rec({ id: 3, artist: "C", title: "Hidden", listed: false }),
+  ];
+  const md = redditUpdateMarkdown(posted, post, { now: NOW, timeZone: "UTC" });
+  assert.ok(md.startsWith("**Update:** 2 of 3 still available."));
+  assert.match(md, /Prices held through Sunday, September 20/);
+  assert.ok(md.includes("| Artist | Title | Price | Pressing | Media | Sleeve | Notes |"));
+  const rows = tableRows(md);
+  assert.ok(rows[0].includes("/r/1?r=0913-k3f9)") && rows[0].endsWith("| Small split |"));
+  assert.ok(rows[1].startsWith("| ~~B~~ | ~~Gone~~ | **SOLD** |") && !rows[1].includes("77"));
+  assert.ok(rows[2].startsWith("| C | Hidden | $30 |"), "no page to link to");
+  const ended = redditUpdateMarkdown(posted, post, { now: NOW + 30 * DAY, timeZone: "UTC" });
+  assert.match(ended, /price hold on this post ended Sunday, September 20/);
+});
+
+test("a full list of 185 typical records fits Reddit's limit with room to spare", () => {
+  // Lengths are the shop's averages on Jan 1, 2027, rounded up.
+  const records = Array.from({ length: 185 }, (_, i) =>
+    rec({
+      id: 1000 + i,
+      artist: "a".repeat(12),
+      title: "t".repeat(17),
+      pressing: `2025 · ${"p".repeat(49)}`,
+      price: 100,
+      notes: "n".repeat(3),
+    })
+  );
+  const md = redditMarkdown(records, NOW, "0101-k3f9", { until: HOLD });
+  assert.equal(tableRows(md).length, 185);
+  assert.ok(md.length < REDDIT_BODY_LIMIT * 0.85, `${md.length}`);
 });

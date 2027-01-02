@@ -2,7 +2,7 @@
 
 How the shop admin is put together: where it runs, how sign-in works, how `app/admin/` is laid out, and what each screen shows and writes.
 
-Last checked against the code: 2026-12-12 (main at PR #243)
+Last checked against the code: 2027-01-01 (Reddit post row)
 
 The sale itself (orders, PayPal, labels, delivery) is in `docs/orders-and-shipping.md`. Mail is in `docs/email.md`.
 
@@ -32,7 +32,7 @@ Controls that write on a single click, a blur or a file choice, with no confirm 
 | Sell reply box, Email buyer box | Photo upload in the photo picker | Uploads to `record-photos`; joins the listing unless unticked |
 | Reviews | Publish, Hide, Feature, name field (on blur), Copy review DM, Copy link | `shop_reviews`; copying creates the `review_invites` row |
 | Pricing | Approve, Reject | `records.price`, `pending_price_changes` |
-| Reddit post | Copy weekly post, Copy full catalog table | A `reddit_posts` archive row; the weekly copy also starts a week-long price hold and updates `settings` |
+| Reddit post | Copy weekly post, Copy full catalog table | A `reddit_posts` archive row; both start a week-long price hold; the weekly copy also updates `settings` |
 | Settings | Save away notice, Clear; Save bundle deal, Turn off | `settings.shipping_pause` and `settings.bundle_deal`; the live shop shows them within a minute |
 | Pick'em | Refresh lines & scores, Generate missing house picks, Rebuild parlays | Runs job routes that spend outside API calls |
 

@@ -157,3 +157,18 @@ test("landing campaign: a post's tag is read only beside the Reddit source tag",
   });
   assert.equal(hit?.kind === "visit" && hit.campaign, "1206-k3f9");
 });
+
+test("short post links: the tag alone names Reddit and the post", () => {
+  const own = "curiouserrecords.com";
+  assert.equal(landingReferrer("?r=0101-k3f9", "", own), "reddit.com");
+  assert.equal(landingCampaign("?r=0101-k3f9"), "0101-k3f9");
+  assert.equal(landingCampaign("?r=0101-K3F9"), "0101-k3f9");
+  // Anything that isn't a post tag is ignored.
+  for (const q of ["?r=", "?r=abc", "?r=friend", "?r=0101-k3f9x", "?r=%3Cscript%3E"]) {
+    assert.equal(landingCampaign(q), undefined, q);
+    assert.equal(landingReferrer(q, "", own), undefined, q);
+  }
+  // A full source tag beside it wins.
+  assert.equal(landingReferrer("?utm_source=instagram&r=0101-k3f9", "", own), "instagram.com");
+  assert.equal(landingCampaign("?utm_source=instagram&r=0101-k3f9"), undefined);
+});

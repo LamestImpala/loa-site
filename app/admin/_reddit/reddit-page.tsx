@@ -31,9 +31,9 @@ import { useAdmin, useSlice } from "../_shell/admin-provider";
 import { buttonClass, inputClass, useCopied } from "../_shell/ui";
 import { PostReport } from "./post-report";
 
-// Reddit tools: build the weekly picks post, whose prices are then held
-// for a week (lib/admin/reddit.ts), keep the active post URL, and manage
-// the post archive (update / retire bodies, releasing a hold early).
+// Reddit tools: build the weekly picks post or the full list, whose prices
+// are then held for a week (lib/admin/reddit.ts), keep the active post URL,
+// and manage the post archive (update / retire bodies, releasing a hold early).
 export function RedditPage() {
   const {
     supabase,
@@ -114,6 +114,17 @@ export function RedditPage() {
     (id) => byId.get(id) && !byId.get(id)!.sold
   ).length;
 
+  // What "Copy full catalog table" would copy now, so its size shows before the click.
+  const fullPreview = useMemo(
+    () =>
+      redditMarkdown(records, undefined, "0000-aaaa", {
+        until: holdEnd().toISOString(),
+      }),
+    [records]
+  );
+  const fullCount = records.filter((r) => offerable(r)).length;
+  const fullTooLong = fullPreview.length > REDDIT_BODY_LIMIT;
+
   function warnIfOverRedditLimit(md: string) {
     if (md.length > REDDIT_BODY_LIMIT) {
       pushToast(
@@ -143,7 +154,7 @@ export function RedditPage() {
         body,
         record_ids: recordIds,
         parent_id: parentId,
-        // Only a weekly post promises its prices.
+        // Weekly and full-list posts promise their prices; updates don't.
         ...(holdUntil ? { hold_until: holdUntil } : {}),
         // An update repaste carries its parent's tag in the links.
         ...(tag ? { tag } : {}),
@@ -209,16 +220,58 @@ export function RedditPage() {
     );
   }
 
+  // Earlier copies of a kind that never went up (no URL saved). A new copy
+  // replaces them, so their holds shouldn't linger.
+  const heldDrafts = (kind: "full" | "weekly") =>
+    topLevelPosts.filter(
+      (p) => p.kind === kind && !p.reddit_url && postHoldActive(p)
+    );
+
   async function copyRedditTable() {
-    warnIfStillLive("full");
+    const listedIds = records.filter((r) => offerable(r)).map((r) => r.id);
+    if (listedIds.length === 0) return;
+    // The post promises these prices for a week; the archive row carries
+    // the same date, which is what actually holds them.
+    const holdUntil = holdEnd().toISOString();
     const tag = newPostTag();
-    const md = redditMarkdown(records, undefined, tag);
+    const md = redditMarkdown(records, undefined, tag, { until: holdUntil });
+    // Refuse before anything is saved: a post Reddit won't take must not
+    // hold the whole shop's prices.
+    if (md.length > REDDIT_BODY_LIMIT) {
+      pushToast(
+        "error",
+        `Not copied: the list is ${md.length.toLocaleString()} characters, over Reddit's ${REDDIT_BODY_LIMIT.toLocaleString()} limit. No prices were held.`
+      );
+      return;
+    }
+    warnIfStillLive("full");
+    const drafts = heldDrafts("full");
     if (await copyText(md, "Copy the Reddit table")) {
       flash("table");
     }
-    warnIfOverRedditLimit(md);
-    const listedIds = records.filter((r) => offerable(r)).map((r) => r.id);
-    await archivePost("full", md.split("\n")[0], md, listedIds, null, null, tag);
+    const saved = await archivePost(
+      "full",
+      md.split("\n")[0],
+      md,
+      listedIds,
+      null,
+      holdUntil,
+      tag
+    );
+    if (!saved) return;
+    await endHold(drafts);
+    pushToast(
+      "success",
+      `Prices on all ${listedIds.length} records in the list are held through ${holdDateText(holdUntil)}. Copied by mistake? Release the hold.`,
+      {
+        label: "Release hold",
+        onClick: () => {
+          void endHold([saved]).then((ok) => {
+            if (ok) pushToast("success", "Price hold released ✓");
+          });
+        },
+      }
+    );
   }
 
   // Seed the weekly post (see pickWeekly for the ranking rules).
@@ -265,11 +318,7 @@ export function RedditPage() {
       bundleDeal,
       interest
     );
-    // Earlier copies that never went up (no URL saved) — this copy
-    // replaces them, so their holds shouldn't linger.
-    const drafts = topLevelPosts.filter(
-      (p) => p.kind === "weekly" && !p.reddit_url && postHoldActive(p)
-    );
+    const drafts = heldDrafts("weekly");
     // Copy before the settings round-trip — Safari drops the clipboard
     // permission if the user gesture has to wait on a network call.
     if (await copyText(md, "Copy the weekly post")) {
@@ -378,6 +427,7 @@ export function RedditPage() {
     if (await copyText(md, "Copy the update body")) {
       flash(`update-${post.id}`);
     }
+    warnIfOverRedditLimit(md);
     await archivePost("update", null, md, posted.map((r) => r.id), post.id);
   }
 
@@ -430,7 +480,7 @@ export function RedditPage() {
     <>
       <h1 className="mt-6 text-3xl font-semibold">Reddit</h1>
         <p className="mt-1 text-sm text-neutral-400">
-          Post a short list, not the whole catalog. &ldquo;Pick 20: clicks,
+          For a short post, &ldquo;Pick 20: clicks,
           drops + scarce&rdquo; chooses the records: first what visitors
           from your last {INTEREST_POSTS} posts opened (posted records that
           drew looks come back, and so do records they found on the shop),
@@ -446,7 +496,7 @@ export function RedditPage() {
           : the post names the date, says prices may change after it, and
           sends readers to the site for everything else. Until then the
           daily price run and the Catalog leave those records&rsquo; prices
-          alone. Every other record can be repriced freely.
+          alone. Every record outside a holding post can be repriced freely.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
@@ -559,12 +609,25 @@ export function RedditPage() {
 
         <h3 className="mt-8 text-lg font-medium">Full catalog table</h3>
         <p className="mt-1 text-sm text-neutral-400">
-          The whole catalog as one Reddit table. It carries no price hold,
-          so every price in it can change the next day — prefer the weekly
-          post.
+          Every record a post may offer, in one table, each title linked to
+          its page on the shop. Copying it{" "}
+          <strong className="text-neutral-200">
+            holds all of those prices for {PRICE_HOLD_DAYS} days
+          </strong>
+          , so copy it when you are ready to post, then save the
+          post&rsquo;s URL below. A new copy replaces an earlier one that has
+          no URL saved. When the hold ends, paste the update body so the post
+          shows current prices.
+        </p>
+        <p
+          className={`mt-2 text-xs ${fullTooLong ? "text-amber-400" : "text-neutral-500"}`}
+        >
+          {fullCount} records, {fullPreview.length.toLocaleString()} of{" "}
+          {REDDIT_BODY_LIMIT.toLocaleString()} characters
+          {fullTooLong ? ". Too long for Reddit, so it can't be copied." : "."}
         </p>
         <div className="mt-3">
-          <button type="button" onClick={copyRedditTable} className={buttonClass}>
+          <button type="button" onClick={copyRedditTable} className={buttonClass} disabled={fullCount === 0 || fullTooLong}>
             {isCopied("table") ? "Copied!" : "Copy full catalog table"}
           </button>
         </div>
